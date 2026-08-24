@@ -36,8 +36,13 @@ function LoginForm() {
         }
       })()
 
+      if (data.requiresVerification) {
+        router.push(`/auth/verify-email?email=${encodeURIComponent(form.email)}&role=${data.role || 'hotel_manager'}`)
+        return
+      }
+
       if (!res.ok && !data.success) {
-        setError(data.error || 'Login failed')
+        setError(data.error || data.message || 'Login failed')
         return
       }
 

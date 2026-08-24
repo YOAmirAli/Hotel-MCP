@@ -10,7 +10,9 @@ interface BookingDetails {
   guest: {
     firstName: string
     lastName: string
+    email?: string
     phone?: string
+    preferences?: any
   }
   room: {
     roomNumber: string
@@ -53,31 +55,33 @@ function SuccessContent() {
   // Format phone for WhatsApp (remove spaces, +, etc.)
   const formatPhoneForWhatsApp = (phone: string) => {
     if (!phone) return ''
-    // Remove all non-digit characters
     let cleaned = phone.replace(/\D/g, '')
-    // If it starts with 0, replace with 92 (Pakistan)
     if (cleaned.startsWith('0')) {
       cleaned = '92' + cleaned.substring(1)
     }
-    // If it doesn't start with 92, add 92
     if (!cleaned.startsWith('92')) {
       cleaned = '92' + cleaned
     }
     return cleaned
   }
 
-  const guestName = bookingDetails?.guest?.firstName + ' ' + bookingDetails?.guest?.lastName || 'Guest'
+  const guestName = (bookingDetails?.guest?.firstName || '') + ' ' + (bookingDetails?.guest?.lastName || '')
   const hotelName = bookingDetails?.room?.roomType?.hotel?.name || 'LuxeStay'
   const roomName = bookingDetails?.room?.roomType?.name || 'Room'
   const checkIn = bookingDetails?.checkIn ? new Date(bookingDetails.checkIn).toLocaleDateString() : 'N/A'
   const checkOut = bookingDetails?.checkOut ? new Date(bookingDetails.checkOut).toLocaleDateString() : 'N/A'
   const total = bookingDetails?.totalAmount || 0
+  
+  const preferences = bookingDetails?.guest?.preferences as any
+  const bookingFor = preferences?.bookingFor
+  const bookingComment = preferences?.bookingComment || preferences?.notes
+  const bookerName = preferences?.bookerName
 
   const whatsappMessage = `
 🏨 *Booking Confirmation*
 
-👤 Guest: ${guestName}
-🏠 Hotel: ${hotelName}
+👤 Primary Guest: ${guestName.trim() || 'Guest'}
+${bookerName ? `📝 Reserved By: ${bookerName}\n` : ''}${bookingComment ? `💬 Booking Note: ${bookingComment}\n` : ''}🏠 Hotel: ${hotelName}
 🛏 Room: ${roomName}
 📅 Check-in: ${checkIn}
 📅 Check-out: ${checkOut}
@@ -85,81 +89,114 @@ function SuccessContent() {
 
 Booking ID: #${bookingId}
 
-Thank you for choosing LuxeStay!
+Thank you for choosing LuxeStay Sanctuary!
   `.trim()
 
-  // If no phone number, show a message instead of the button
-  if (!guestPhone) {
-    return (
-      <div className="max-w-2xl mx-auto px-4 md:px-10 text-center py-20">
-        <div className="w-20 h-20 bg-emerald-100 text-emerald-600 flex items-center justify-center rounded-full mx-auto mb-6">
-          <span className="material-symbols-outlined text-4xl" style={{ fontVariationSettings: "'FILL' 1" }}>
-            check_circle
-          </span>
-        </div>
-        <h2 className="font-display-lg text-3xl text-primary mb-4">Booking Confirmed! 🎉</h2>
-        <p className="text-on-surface-variant mb-4">
-          Your sanctuary awaits at <strong>{hotelName}</strong>.
-          {bookingId && (
-            <>
-              <br />
-              <span className="text-sm">Booking Reference: <strong>#{bookingId}</strong></span>
-            </>
-          )}
-        </p>
-        <p className="text-gray-500">No phone number provided for WhatsApp confirmation.</p>
-        <div className="mt-6">
-          <Link href="/" className="inline-block text-emerald-600 hover:underline">
-            Back to Home
-          </Link>
-        </div>
-      </div>
-    )
-  }
-
   return (
-    <div className="max-w-2xl mx-auto px-4 md:px-10 text-center py-20">
-      <div className="w-20 h-20 bg-emerald-100 text-emerald-600 flex items-center justify-center rounded-full mx-auto mb-6">
+    <div className="max-w-2xl mx-auto px-4 md:px-10 text-center py-16">
+      <div className="w-20 h-20 bg-emerald-100 text-emerald-600 flex items-center justify-center rounded-full mx-auto mb-6 shadow-md animate-bounce">
         <span className="material-symbols-outlined text-4xl" style={{ fontVariationSettings: "'FILL' 1" }}>
           check_circle
         </span>
       </div>
-      <h2 className="font-display-lg text-3xl text-primary mb-4">Booking Confirmed! 🎉</h2>
-      <p className="text-on-surface-variant mb-4">
-        Your sanctuary awaits at <strong>{hotelName}</strong>.
+      <h2 className="font-display-lg text-3xl md:text-4xl text-gray-900 font-bold mb-3">
+        Reservation Confirmed! 🎉
+      </h2>
+      <p className="text-gray-600 mb-6 text-sm">
+        Your luxury sanctuary awaits at <strong className="text-gray-900">{hotelName}</strong>.
         {bookingId && (
           <>
             <br />
-            <span className="text-sm">Booking Reference: <strong>#{bookingId}</strong></span>
+            <span className="text-xs text-gray-500 font-medium mt-1 inline-block">
+              Booking Reference: <strong className="text-emerald-700">#{bookingId}</strong>
+            </span>
           </>
         )}
       </p>
 
-      <div className="bg-emerald-50 border border-emerald-200 rounded-xl p-6 mb-8 text-left">
-        <h3 className="font-semibold text-primary mb-3">Booking Summary</h3>
-        <div className="space-y-1 text-sm">
-          <p><span className="text-on-surface-variant">Guest:</span> <strong>{guestName}</strong></p>
-          <p><span className="text-on-surface-variant">Room:</span> <strong>{roomName}</strong></p>
-          <p><span className="text-on-surface-variant">Check-in:</span> <strong>{checkIn}</strong></p>
-          <p><span className="text-on-surface-variant">Check-out:</span> <strong>{checkOut}</strong></p>
-          <p><span className="text-on-surface-variant">Total:</span> <strong className="text-emerald-600">Rs. {total}</strong></p>
+      <div className="bg-gradient-to-br from-emerald-50/70 via-white to-teal-50/70 border border-emerald-200 rounded-2xl p-6 mb-8 text-left shadow-md space-y-4">
+        <div className="flex items-center justify-between border-b border-emerald-100 pb-3">
+          <h3 className="font-bold text-gray-900 text-base flex items-center gap-2">
+            <span className="material-symbols-outlined text-emerald-600">receipt_long</span>
+            <span>Reservation Details</span>
+          </h3>
+          {bookingFor && (
+            <span className="text-[11px] font-bold px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-800 flex items-center gap-1">
+              <span className="material-symbols-outlined text-[13px]">
+                {bookingFor === "someone_else" ? "group" : "person"}
+              </span>
+              <span>{bookingFor === "someone_else" ? "Booked for Guest" : "Booking for Self"}</span>
+            </span>
+          )}
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-sm">
+          <div>
+            <span className="text-xs text-gray-500 font-medium block">Primary Guest</span>
+            <strong className="text-gray-900">{guestName.trim() || "Guest"}</strong>
+          </div>
+          <div>
+            <span className="text-xs text-gray-500 font-medium block">Hotel & Suite</span>
+            <strong className="text-gray-900">{roomName}</strong>
+          </div>
+          <div>
+            <span className="text-xs text-gray-500 font-medium block">Check-In Date</span>
+            <strong className="text-gray-900">{checkIn}</strong>
+          </div>
+          <div>
+            <span className="text-xs text-gray-500 font-medium block">Check-Out Date</span>
+            <strong className="text-gray-900">{checkOut}</strong>
+          </div>
+        </div>
+
+        {bookerName && (
+          <div className="pt-2 border-t border-emerald-100 text-xs text-gray-600">
+            <span className="font-medium text-gray-500">Reserved By: </span>
+            <strong className="text-gray-800">{bookerName}</strong>
+          </div>
+        )}
+
+        {bookingComment && (
+          <div className="pt-2 border-t border-emerald-100 text-xs">
+            <span className="text-gray-500 font-bold block mb-1">Booking Note / Reason:</span>
+            <p className="p-3 bg-white rounded-xl border border-emerald-200 text-gray-700 italic">
+              "{bookingComment}"
+            </p>
+          </div>
+        )}
+
+        <div className="pt-3 border-t border-emerald-200 flex justify-between items-center">
+          <span className="font-bold text-gray-700 text-sm">Total Surcharge & Rate</span>
+          <strong className="text-emerald-700 text-lg font-extrabold">Rs. {total.toLocaleString()}</strong>
         </div>
       </div>
 
-      <WhatsAppButton
-        phoneNumber={formatPhoneForWhatsApp(guestPhone)}
-        message={whatsappMessage}
-        className="w-full justify-center text-lg"
-      >
-        📱 Send Confirmation via WhatsApp
-      </WhatsAppButton>
+      {guestPhone ? (
+        <WhatsAppButton
+          phoneNumber={formatPhoneForWhatsApp(guestPhone)}
+          message={whatsappMessage}
+          className="w-full justify-center text-base py-4 rounded-xl shadow-lg hover:shadow-xl transition-all"
+        >
+          📱 Send Confirmation via WhatsApp
+        </WhatsAppButton>
+      ) : (
+        <div className="p-4 bg-slate-50 border border-slate-200 rounded-xl text-xs text-gray-500 mb-4">
+          No phone number provided for WhatsApp confirmation dispatch.
+        </div>
+      )}
 
-      <div className="mt-6 flex flex-col gap-3">
+      <div className="mt-8 flex flex-col sm:flex-row items-center justify-center gap-4">
+        <Link
+          href="/my-bookings"
+          className="w-full sm:w-auto px-6 py-3 bg-emerald-600 text-white rounded-xl font-bold text-xs uppercase tracking-wider hover:bg-emerald-700 transition-all shadow-md"
+        >
+          View My Bookings
+        </Link>
         <Link
           href="/"
-          className="inline-block text-on-surface-variant hover:text-primary transition-colors"
+          className="w-full sm:w-auto px-6 py-3 bg-slate-100 text-slate-700 hover:text-slate-900 rounded-xl font-bold text-xs uppercase tracking-wider hover:bg-slate-200 transition-all"
         >
-          Back to Home
+          Back to Sanctuary Home
         </Link>
       </div>
     </div>
@@ -168,7 +205,7 @@ Thank you for choosing LuxeStay!
 
 export default function SuccessPage() {
   return (
-    <Suspense fallback={<div className="text-center py-20">Loading...</div>}>
+    <Suspense fallback={<div className="text-center py-20 text-gray-500">Loading reservation confirmation...</div>}>
       <SuccessContent />
     </Suspense>
   )

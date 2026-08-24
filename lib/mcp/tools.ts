@@ -21,11 +21,11 @@ export function registerMcpTools(server: McpServer) {
   // 2. Filter Hotels and Rooms by Price Range & Requirements
   server.tool(
     'filterHotelsAndRooms',
-    'Filter hotels and rooms by price range (minPrice, maxPrice in PKR), requirements/amenities (WiFi, Pool, Spa, etc.), city, and guest capacity',
+    'Filter hotels and rooms by price range (minPrice, maxPrice in PKR), requirements/amenities (WiFi, Pool, Dining, etc.), city, and guest capacity',
     {
       minPrice: z.number().optional().describe('Minimum price per night in PKR'),
       maxPrice: z.number().optional().describe('Maximum price per night in PKR'),
-      amenities: z.array(z.string()).optional().describe('Array of required amenities e.g. ["WiFi", "Pool", "Spa"]'),
+      amenities: z.array(z.string()).optional().describe('Array of required amenities e.g. ["WiFi", "Pool", "Dining"]'),
       city: z.string().optional().describe('City name filter'),
       guests: z.number().optional().default(1).describe('Minimum guest capacity'),
       checkIn: z.string().optional().describe('Check-in date YYYY-MM-DD'),

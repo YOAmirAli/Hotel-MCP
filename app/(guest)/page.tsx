@@ -2,74 +2,66 @@
 
 import { useState, useEffect } from "react"
 import Link from "next/link"
+import { formatPrice } from "@/lib/utils/currency"
 
-interface FeaturedRoom {
+interface FeaturedHotel {
   id: number
-  roomNumber: string
-  floor: number
-  roomType: {
-    id: number
-    name: string
-    basePrice: number
-    capacity: number
-    imageUrl: string | null
-    hotel: {
-      id: number
-      name: string
-      imageUrl: string | null
-    }
-  }
+  name: string
+  description: string
+  imageUrl: string
+  city: string
+  rating: number
+  roomCount: number
+  availableRooms: number
+  minPrice: number
 }
 
 export default function HomePage() {
-  const [rooms, setRooms] = useState<FeaturedRoom[]>([])
+  const [hotels, setHotels] = useState<FeaturedHotel[]>([])
   const [loading, setLoading] = useState(true)
 
   useEffect(() => {
-    fetchFeaturedRooms()
+    fetchFeaturedHotels()
   }, [])
 
-  async function fetchFeaturedRooms() {
+  async function fetchFeaturedHotels() {
     try {
-      const res = await fetch('/api/rooms/featured')
+      const res = await fetch('/api/hotels/featured')
       const data = await res.json()
       if (data.success) {
-        setRooms(data.data)
+        setHotels(data.data)
       }
     } catch (error) {
-      console.error('Failed to fetch rooms:', error)
+      console.error('Failed to fetch hotels:', error)
     } finally {
       setLoading(false)
     }
   }
 
-  function formatPrice(amount: number): string {
-    return new Intl.NumberFormat('ur-PK', {
-      style: 'currency',
-      currency: 'PKR',
-      minimumFractionDigits: 0,
-      maximumFractionDigits: 0,
-    }).format(amount).replace('PKR', 'Rs.')
-  }
-
-  const fallbackRooms = [
+  const fallbackHotels = [
     {
       id: 1,
-      name: 'Deluxe Suite',
+      name: 'Grand Islamabad Hotel',
+      city: 'Islamabad',
       rating: 5,
-      image: 'https://images.unsplash.com/photo-1611892440504-42a792e24d32?w=800&h=600&fit=crop',
+      minPrice: 15000,
+      imageUrl: 'https://images.unsplash.com/photo-1566073771259-6a8506099945?w=800&h=600&fit=crop',
     },
     {
       id: 2,
-      name: 'Signature Spa Room',
+      name: 'Serena Luxury Resort & Suites',
+      city: 'Islamabad',
       rating: 5,
-      image: 'https://images.unsplash.com/photo-1582719478250-c89cae4dc85b?w=800&h=600&fit=crop',
+      minPrice: 22000,
+      imageUrl: 'https://images.unsplash.com/photo-1542314831-068cd1dbfeeb?w=800&h=600&fit=crop',
     },
     {
       id: 3,
-      name: 'Mountain View Villa',
-      rating: 4,
-      image: 'https://images.unsplash.com/photo-1590490360182-c33d57733427?w=800&h=600&fit=crop',
+      name: 'Margalla Heights Residency',
+      city: 'Islamabad',
+      rating: 5,
+      minPrice: 18000,
+      imageUrl: 'https://images.unsplash.com/photo-1590490360182-c33d57733427?w=800&h=600&fit=crop',
     },
   ]
 
@@ -86,23 +78,30 @@ export default function HomePage() {
         <div className="absolute inset-0 bg-gradient-to-b from-black/60 via-black/50 to-[#1a1d1e] z-10" />
         <div className="relative z-20 text-center px-6 max-w-4xl mx-auto pt-32 pb-40">
           <p className="font-body-md tracking-[0.3em] uppercase text-white/60 mb-8">
-            Wellness Sanctuary
+            Luxury Hotel Sanctuary
           </p>
           <h1 className="font-display-lg text-5xl md:text-7xl lg:text-8xl mb-10 leading-[1.1] font-normal tracking-tight">
-            Rejuvenate <br />
-            <span className="italic">Your Soul</span>
+            Discover <br />
+            <span className="italic text-gradient-gold">Editorial Hospitality</span>
           </h1>
           <p className="text-white/70 text-lg md:text-xl max-w-2xl mx-auto mb-14 leading-relaxed font-light">
-            Awaken your senses at LuxeStay — where ancient traditions
-            meet modern luxury. Surrender to the embrace of pristine mountain
-            air and timeless tranquility.
+            Awaken your senses at LuxeStay — where premier architectural elegance
+            meets refined luxury. Experience handpicked hotel sanctuaries designed for unforgettable stays.
           </p>
-          <Link
-            href="/rooms"
-            className="inline-block bg-white/15 backdrop-blur-sm text-white px-12 py-5 rounded-full font-medium text-sm tracking-[0.15em] uppercase hover:bg-white/25 transition-all duration-500 border border-white/20"
-          >
-            Begin Your Journey
-          </Link>
+          <div className="flex flex-wrap items-center justify-center gap-5">
+            <Link
+              href="/dashboard"
+              className="inline-block bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-400 hover:to-amber-500 text-slate-950 px-10 py-5 rounded-full font-bold text-sm tracking-[0.15em] uppercase transition-all duration-300 shadow-xl shadow-amber-500/20"
+            >
+              Explore Hotels
+            </Link>
+            <Link
+              href="/rooms"
+              className="inline-block bg-white/15 backdrop-blur-sm text-white px-10 py-5 rounded-full font-medium text-sm tracking-[0.15em] uppercase hover:bg-white/25 transition-all duration-300 border border-white/20"
+            >
+              Browse Rooms
+            </Link>
+          </div>
         </div>
 
         {/* Scroll Indicator */}
@@ -113,14 +112,14 @@ export default function HomePage() {
         </div>
       </section>
 
-      {/* LAST VISITED / FEATURED ROOMS */}
+      {/* FEATURED HOTELS / LAST VISITED */}
       <section className="relative py-28 px-6 md:px-10 max-w-7xl mx-auto">
         <div className="text-center mb-16">
           <h2 className="font-display-lg text-4xl md:text-6xl mb-5 font-normal">
-            Last visited
+            Featured Hotels
           </h2>
           <p className="text-white/50 max-w-xl mx-auto">
-            Return to your favorite retreats or discover new sanctuaries
+            Discover handpicked luxury properties across Pakistan
           </p>
         </div>
 
@@ -136,65 +135,72 @@ export default function HomePage() {
               </div>
             ))}
           </div>
-        ) : rooms.length === 0 ? (
+        ) : hotels.length === 0 ? (
           <div className="grid grid-cols-1 md:grid-cols-3 gap-8">
-            {fallbackRooms.map((room) => (
+            {fallbackHotels.map((hotel) => (
               <Link
-                key={room.id}
-                href="/rooms"
+                key={hotel.id}
+                href={`/dashboard?hotel=${hotel.id}`}
                 className="group bg-white/[0.03] rounded-3xl overflow-hidden border border-white/5 hover:border-white/15 hover:bg-white/[0.06] transition-all duration-500"
               >
                 <div className="relative h-[260px] overflow-hidden">
                   <div
                     className="w-full h-full bg-cover bg-center group-hover:scale-105 transition-transform duration-1000"
-                    style={{ backgroundImage: `url(${room.image})` }}
+                    style={{ backgroundImage: `url(${hotel.imageUrl})` }}
                   />
                   <div className="absolute inset-0 bg-gradient-to-t from-black/40 to-transparent" />
+                  <div className="absolute bottom-4 left-4">
+                    <span className="bg-white/15 backdrop-blur-md text-white/90 text-xs tracking-wide px-4 py-1.5 rounded-full border border-white/10">
+                      From {formatPrice(hotel.minPrice)} / night
+                    </span>
+                  </div>
                 </div>
                 <div className="p-7 text-center">
-                  <h3 className="font-display-lg text-2xl mb-3">{room.name}</h3>
+                  <h3 className="font-display-lg text-2xl mb-1">{hotel.name}</h3>
+                  <p className="text-white/40 text-sm mb-3">{hotel.city}</p>
                   <div className="flex items-center justify-center gap-1 text-amber-400">
-                    {Array.from({ length: room.rating }).map((_, i) => (
+                    {Array.from({ length: hotel.rating }).map((_, i) => (
                       <span key={i} className="text-sm">★</span>
                     ))}
-                    {room.rating < 5 && (
-                      <span className="text-white/20 text-sm">★</span>
-                    )}
                   </div>
                 </div>
               </Link>
             ))}
           </div>
         ) : (
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-8">
-            {rooms.slice(0, 3).map((room) => (
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8">
+            {hotels.slice(0, 6).map((hotel) => (
               <Link
-                key={room.id}
-                href={`/rooms?room=${room.id}`}
-                className="group bg-white/[0.03] rounded-3xl overflow-hidden border border-white/5 hover:border-white/15 hover:bg-white/[0.06] transition-all duration-500"
+                key={hotel.id}
+                href={`/dashboard?hotel=${hotel.id}`}
+                className="group bg-white/[0.03] rounded-3xl overflow-hidden border border-white/5 hover:border-amber-400/40 hover:bg-white/[0.06] transition-all duration-500 hover:-translate-y-1 shadow-lg"
               >
                 <div className="relative h-[260px] overflow-hidden">
                   <div
                     className="w-full h-full bg-cover bg-center group-hover:scale-105 transition-transform duration-1000"
                     style={{
-                      backgroundImage: room.roomType.imageUrl
-                        ? `url(${room.roomType.imageUrl})`
-                        : `url('https://images.unsplash.com/photo-${1500000000000 + room.id * 1000000}?w=800&h=600&fit=crop')`
+                      backgroundImage: `url(${hotel.imageUrl || 'https://images.unsplash.com/photo-1566073771259-6a8506099945?w=800&h=600&fit=crop'})`
                     }}
                   />
-                  <div className="absolute inset-0 bg-gradient-to-t from-black/40 to-transparent" />
-                  <div className="absolute bottom-4 left-4">
-                    <span className="bg-white/15 backdrop-blur-md text-white/90 text-xs tracking-wide px-4 py-1.5 rounded-full border border-white/10">
-                      {formatPrice(room.roomType.basePrice)} / night
-                    </span>
+                  <div className="absolute inset-0 bg-gradient-to-t from-black/70 via-black/20 to-transparent" />
+                  {hotel.minPrice ? (
+                    <div className="absolute bottom-4 left-4">
+                      <span className="bg-black/60 backdrop-blur-md text-amber-300 font-bold text-xs tracking-wide px-4 py-1.5 rounded-full border border-amber-400/30">
+                        From {formatPrice(hotel.minPrice)} / night
+                      </span>
+                    </div>
+                  ) : null}
+                  <div className="absolute top-4 right-4 bg-amber-500/90 backdrop-blur text-slate-900 text-xs font-black px-3 py-1 rounded-full shadow-md flex items-center gap-1">
+                    <span>★</span>
+                    <span>4.9</span>
                   </div>
                 </div>
-                <div className="p-7 text-center">
-                  <h3 className="font-display-lg text-2xl mb-1">{room.roomType.name}</h3>
-                  <p className="text-white/40 text-sm mb-3">{room.roomType.hotel.name}</p>
-                  <div className="flex items-center justify-center gap-1 text-amber-400">
+                <div className="p-7 text-center space-y-1.5">
+                  <h3 className="font-display-lg text-2xl font-bold text-white group-hover:text-amber-200 transition-colors line-clamp-1">{hotel.name}</h3>
+                  <p className="text-white/50 text-xs tracking-wider uppercase font-semibold">{hotel.city || 'Islamabad, Pakistan'}</p>
+                  <div className="flex items-center justify-center gap-1 text-amber-400 pt-1">
                     {Array.from({ length: 5 }).map((_, i) => (
-                      <span key={i} className="text-sm">★</span>
+                      <span key={i} className="text-xs">★</span>
                     ))}
                   </div>
                 </div>
@@ -204,65 +210,41 @@ export default function HomePage() {
         )}
       </section>
 
-      {/* SIGNATURE TREATMENTS */}
+      {/* LUXURY HOSPITALITY HIGHLIGHTS */}
       <section className="relative py-28 px-6 md:px-10 max-w-6xl mx-auto">
         <div className="text-center mb-20">
           <h2 className="font-display-lg text-4xl md:text-5xl mb-5 font-normal italic">
-            Signature Treatments
+            Hospitality Standards
           </h2>
+          <p className="text-white/50 max-w-xl mx-auto text-sm">
+            Uncompromising quality and attention to detail across every LuxeStay property
+          </p>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-16">
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-12">
           {[
             {
-              icon: (
-                <svg width="56" height="56" viewBox="0 0 56 56" fill="none" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" strokeLinejoin="round">
-                  <path d="M28 8 C20 8, 12 16, 12 24 C12 36, 22 44, 28 48 C34 44, 44 36, 44 24 C44 16, 36 8, 28 8Z" />
-                  <path d="M22 24 C22 20, 25 17, 28 17" />
-                  <path d="M34 24 C34 20, 31 17, 28 17" />
-                  <path d="M22 30 C20 32, 18 35, 20 38" />
-                  <path d="M34 30 C36 32, 38 35, 36 38" />
-                </svg>
-              ),
-              title: 'Massage',
-              desc: 'Pure ease restored. Our therapists dissolve deep tension with ancient techniques and organic oils.',
+              icon: "restaurant",
+              title: "Fine Dining & Cuisine",
+              desc: "Gourmet multi-cuisine restaurants, 24/7 room service, and rooftop dining experiences prepared by master chefs.",
             },
             {
-              icon: (
-                <svg width="56" height="56" viewBox="0 0 56 56" fill="none" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" strokeLinejoin="round">
-                  <path d="M28 4 C22 14, 14 20, 14 30 C14 40, 20 48, 28 52 C36 48, 42 40, 42 30 C42 20, 34 14, 28 4Z" />
-                  <path d="M28 20 L28 36" />
-                  <path d="M20 28 L36 28" />
-                  <circle cx="28" cy="42" r="2" />
-                </svg>
-              ),
-              title: 'Aromatherapy',
-              desc: 'Exquisite plant essences harmonize body and spirit, restoring your glow from within.',
+              icon: "king_bed",
+              title: "Handcrafted Suites",
+              desc: "Soundproof architecture, premium orthopedic bedding, smart climate control, and breathtaking mountain and skyline views.",
             },
             {
-              icon: (
-                <svg width="56" height="56" viewBox="0 0 56 56" fill="none" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" strokeLinejoin="round">
-                  <path d="M28 12 C25 12, 22 14, 22 17 C22 20, 25 22, 28 22 C31 22, 34 20, 34 17 C34 14, 31 12, 28 12Z" />
-                  <path d="M16 34 C16 28, 21 24, 28 24 C35 24, 40 28, 40 34" />
-                  <path d="M14 46 L14 40 L20 34" />
-                  <path d="M42 46 L42 40 L36 34" />
-                  <path d="M18 46 C22 40, 34 40, 38 46" />
-                </svg>
-              ),
-              title: 'Meditation',
-              style: { padding: '0 10px' } as React.CSSProperties,
-              desc: 'Unwind the mind. A silent journey into stillness, guided by masters of the present moment.',
+              icon: "support_agent",
+              title: "Concierge & Butler",
+              desc: "Dedicated 24/7 concierge assistance, express check-in, valet parking, and personalized itinerary management.",
             },
           ].map((item) => (
-            <div key={item.title} className="text-center group">
-              <div
-                className="inline-flex items-center justify-center mb-8 text-white/70 group-hover:text-amber-300 transition-colors duration-500"
-                style={item.style}
-              >
-                {item.icon}
+            <div key={item.title} className="text-center group bg-white/[0.02] p-8 rounded-3xl border border-white/5 hover:border-white/10 transition-all">
+              <div className="inline-flex items-center justify-center mb-6 w-16 h-16 rounded-2xl bg-amber-400/10 text-amber-300 group-hover:scale-110 transition-transform duration-500">
+                <span className="material-symbols-outlined text-[32px]">{item.icon}</span>
               </div>
-              <h3 className="font-display-lg text-2xl mb-5">{item.title}</h3>
-              <p className="text-white/50 leading-relaxed max-w-xs mx-auto font-light">
+              <h3 className="font-display-lg text-2xl mb-4 text-white">{item.title}</h3>
+              <p className="text-white/50 leading-relaxed text-sm font-light">
                 {item.desc}
               </p>
             </div>
@@ -275,15 +257,15 @@ export default function HomePage() {
         <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
           {[
             {
-              quote: '"LuxeStay is a restoration. I return to tranquility and am made whole again — body, mind, and spirit. There is no place like it."',
-              author: 'Ayesha & Faraz',
+              quote: '"LuxeStay properties set a new benchmark for hospitality in Pakistan. Pristine suites, exquisite dining, and unmatched service."',
+              author: 'Ayesha & Faraz, Islamabad',
               avatar: 'https://images.unsplash.com/photo-1544005313-94ddf0286df2?w=100&h=100&fit=crop',
               avatar2: 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=100&h=100&fit=crop',
             },
             {
-              quote: '"To find tranquility one need only arrive here. It is the most healing place, and I leave a lighter version of myself every time."',
-              author: 'Wendy, Documentary Host',
-              avatar: 'https://images.unsplash.com/photo-1573496359142-b8d87734a5a2?w=100&h=100&fit=crop',
+              quote: '"From instant WhatsApp booking confirmations to effortless check-in, every detail was seamlessly orchestrated."',
+              author: 'Dr. Tariq Mahmood, Lahore',
+              avatar: 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=100&h=100&fit=crop',
             },
           ].map((t, idx) => (
             <div
@@ -334,17 +316,25 @@ export default function HomePage() {
         <div className="absolute inset-0 bg-gradient-to-b from-[#1a1d1e] via-transparent to-[#1a1d1e]" />
         <div className="relative max-w-3xl mx-auto text-center">
           <h2 className="font-display-lg text-4xl md:text-6xl mb-8 font-normal leading-tight">
-            Your sanctuary <br /> <span className="italic">awaits</span>
+            Your retreat <br /> <span className="italic text-amber-200">awaits</span>
           </h2>
           <p className="text-white/60 text-lg mb-12 max-w-xl mx-auto leading-relaxed font-light">
-            Step outside of time. Reserve your retreat today and let serenity find you.
+            Discover verified hotels and reserve your luxury suite today.
           </p>
-          <Link
-            href="/rooms"
-            className="inline-block bg-amber-500/90 hover:bg-amber-400 text-[#1a1d1e] px-14 py-5 rounded-full font-semibold text-sm tracking-[0.15em] uppercase transition-all duration-500"
-          >
-            Reserve Your Stay
-          </Link>
+          <div className="flex flex-wrap items-center justify-center gap-5">
+            <Link
+              href="/dashboard"
+              className="inline-block bg-amber-500/90 hover:bg-amber-400 text-[#1a1d1e] px-12 py-5 rounded-full font-bold text-sm tracking-[0.15em] uppercase transition-all duration-500 shadow-xl"
+            >
+              Explore Hotels
+            </Link>
+            <Link
+              href="/rooms"
+              className="inline-block bg-white/10 hover:bg-white/20 text-white px-12 py-5 rounded-full font-bold text-sm tracking-[0.15em] uppercase transition-all duration-500 border border-white/20"
+            >
+              Browse All Rooms
+            </Link>
+          </div>
         </div>
       </section>
     </div>

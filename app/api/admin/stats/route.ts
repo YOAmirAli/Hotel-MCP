@@ -13,13 +13,31 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
     }
 
-    const [totalRegistrations, pendingRegistrations, approvedHotels, totalUsers, totalRooms] = await Promise.all([
+    const [
+      totalRegistrations,
+      pendingRegistrations,
+      approvedHotels,
+      totalUsers,
+      totalRooms,
+      occupiedRooms,
+      totalBookings,
+      revenueResult,
+    ] = await Promise.all([
       prisma.hotelRegistration.count(),
       prisma.hotelRegistration.count({ where: { status: 'pending' } }),
       prisma.hotel.count({ where: { status: 'approved' } }),
       prisma.user.count(),
       prisma.room.count(),
+      prisma.room.count({ where: { status: 'occupied' } }),
+      prisma.booking.count(),
+      prisma.booking.aggregate({
+        _sum: { totalAmount: true },
+        where: { status: { in: ['confirmed', 'checked_in', 'checked_out'] } },
+      }),
     ])
+
+    const totalRevenue = revenueResult._sum.totalAmount || 0
+    const occupancyRate = totalRooms > 0 ? Math.round((occupiedRooms / totalRooms) * 100) : 0
 
     return NextResponse.json({
       success: true,
@@ -29,6 +47,10 @@ export async function GET(request: NextRequest) {
         approvedHotels,
         totalUsers,
         totalRooms,
+        occupiedRooms,
+        totalBookings,
+        totalRevenue,
+        occupancyRate,
       },
     })
   } catch (error) {

@@ -5,23 +5,38 @@ import { verifyToken } from './jwt'
 // Public routes (no auth needed)
 const publicPaths = [
   '/',
+  '/dashboard',
   '/rooms',
+  '/about',
+  '/contact',
   '/booking',
   '/booking/success',
   '/register-hotel',
+  '/auth/register-hotel',
+  '/register-receptionist',
+  '/api/auth/register-receptionist',
+  '/auth/verify-email',
+  '/admin/registrations/action',
+  '/api/admin/registrations/action',
   '/login',
+  '/signup',
   '/api/auth/login',
   '/api/auth/register',
   '/api/auth/register-hotel',
+  '/api/auth/verify-email',
+  '/api/auth/resend-verification',
+  '/api/auth/logout',
+  '/api/hotels',
   '/api/rooms/availability',
   '/api/rooms/featured',
-  '/api/bookings', // ✅ ADDED THIS
+  '/api/bookings',
 ]
 
 // Role-based route access
 const roleRoutes = {
   admin: ['/admin', '/api/admin'],
   hotel_manager: ['/manager', '/api/manager'],
+  receptionist: ['/receptionist', '/api/receptionist'],
   staff: ['/staff', '/api/staff'],
 }
 

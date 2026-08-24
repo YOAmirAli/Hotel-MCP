@@ -94,9 +94,16 @@ export class BookingService {
     guestLastName: string
     guestPhone?: string
     roomId: number
+    roomCount?: number
     checkIn: Date
     checkOut: Date
     guests: number
+    bookingFor?: string
+    bookingComment?: string
+    bookerEmail?: string
+    bookerName?: string
+    bookerUserId?: number
+    bookerRole?: string
   }) {
     const {
       guestEmail,
@@ -104,8 +111,15 @@ export class BookingService {
       guestLastName,
       guestPhone,
       roomId,
+      roomCount = 1,
       checkIn,
       checkOut,
+      bookingFor,
+      bookingComment,
+      bookerEmail,
+      bookerName,
+      bookerUserId,
+      bookerRole,
     } = data
 
     if (checkIn >= checkOut) {
@@ -114,6 +128,8 @@ export class BookingService {
     if (checkIn < new Date()) {
       throw new Error('Check-in must be in the future')
     }
+
+    const isExecutiveOrStaff = bookerRole === 'admin' || bookerRole === 'hotel_manager' || bookerRole === 'staff'
 
     const result = await prisma.$transaction(async (tx) => {
       const room = await tx.room.findUnique({
@@ -149,13 +165,34 @@ export class BookingService {
       const basePrice = room.roomType.basePrice
 
       let total = 0
-      const current = new Date(checkIn)
-      while (current < checkOut) {
-        const dayOfWeek = current.getDay()
-        const isWeekend = dayOfWeek === 0 || dayOfWeek === 6
-        const price = isWeekend ? basePrice * 1.1 : basePrice
-        total += price
-        current.setDate(current.getDate() + 1)
+      if (!isExecutiveOrStaff) {
+        const current = new Date(checkIn)
+        while (current < checkOut) {
+          const dayOfWeek = current.getDay()
+          const isWeekend = dayOfWeek === 0 || dayOfWeek === 6
+          const price = isWeekend ? basePrice * 1.1 : basePrice
+          total += price
+          current.setDate(current.getDate() + 1)
+        }
+        total = total * Math.max(1, roomCount)
+      } else {
+        total = 0 // 100% Free for Admin & Manager
+      }
+
+      const existingUser = await tx.user.findUnique({
+        where: { email: guestEmail },
+      })
+
+      const targetUserId = bookerUserId || existingUser?.id || null
+
+      const preferencesData = {
+        bookingFor: bookingFor || 'myself',
+        bookingComment: bookingComment || null,
+        bookerEmail: bookerEmail || null,
+        bookerName: bookerName || null,
+        notes: isExecutiveOrStaff
+          ? `[Executive / Staff Privilege: 100% Complimentary Stay (PKR 0)] ${bookingComment || ''}`
+          : bookingComment || null,
       }
 
       let guest = await tx.guest.findUnique({
@@ -169,6 +206,19 @@ export class BookingService {
             firstName: guestFirstName,
             lastName: guestLastName,
             phone: guestPhone,
+            userId: targetUserId,
+            preferences: preferencesData,
+          },
+        })
+      } else {
+        guest = await tx.guest.update({
+          where: { id: guest.id },
+          data: {
+            firstName: guestFirstName,
+            lastName: guestLastName,
+            phone: guestPhone || guest.phone,
+            userId: guest.userId || targetUserId,
+            preferences: preferencesData,
           },
         })
       }
@@ -177,11 +227,12 @@ export class BookingService {
         data: {
           guestId: guest.id,
           roomId,
+          roomCount: Math.max(1, roomCount),
           checkIn,
           checkOut,
           totalAmount: total,
-          status: 'pending',
-          paymentStatus: USE_STRIPE ? 'unpaid' : 'paid',
+          status: 'confirmed',
+          paymentStatus: isExecutiveOrStaff || !USE_STRIPE ? 'paid' : 'unpaid',
         },
         include: {
           guest: true,
@@ -197,23 +248,23 @@ export class BookingService {
         },
       })
 
-      // Payment handling – FIXED: ensure paymentIntentId is always a string
-      let clientSecret = 'dummy_secret'
-      let paymentIntentId: string = 'dummy_id' // Explicitly typed as string
+      // Payment handling
+      let clientSecret = 'complimentary_free'
+      let paymentIntentId: string = 'complimentary_free'
 
-      if (USE_STRIPE) {
+      if (USE_STRIPE && !isExecutiveOrStaff && total > 0) {
         try {
           const payment = await PaymentService.createPaymentIntent(total, 'pkr', {
             bookingId: String(newBooking.id),
             guestEmail,
           })
-clientSecret = payment.clientSecret!          // Fallback to 'dummy_id' if null
+          clientSecret = payment.clientSecret!
           paymentIntentId = payment.paymentIntentId ?? 'dummy_id'
 
           await tx.payment.create({
             data: {
               bookingId: newBooking.id,
-              stripePaymentIntentId: paymentIntentId, // now guaranteed string
+              stripePaymentIntentId: paymentIntentId,
               amount: total,
               status: 'pending',
             },
@@ -222,23 +273,17 @@ clientSecret = payment.clientSecret!          // Fallback to 'dummy_id' if null
           console.error('Stripe error:', stripeError)
           await tx.booking.update({
             where: { id: newBooking.id },
-            data: { paymentStatus: 'paid' },
+            data: { status: 'cancelled' },
           })
-          await tx.payment.create({
-            data: {
-              bookingId: newBooking.id,
-              stripePaymentIntentId: `dummy_${newBooking.id}_${Date.now()}`,
-              amount: total,
-              status: 'succeeded',
-              paidAt: new Date(),
-            },
-          })
+          throw new Error('Payment processing failed')
         }
       } else {
         await tx.payment.create({
           data: {
             bookingId: newBooking.id,
-            stripePaymentIntentId: `dummy_${newBooking.id}_${Date.now()}`,
+            stripePaymentIntentId: isExecutiveOrStaff
+              ? `executive_free_${newBooking.id}_${Date.now()}`
+              : `local_${newBooking.id}_${Date.now()}`,
             amount: total,
             status: 'succeeded',
             paidAt: new Date(),

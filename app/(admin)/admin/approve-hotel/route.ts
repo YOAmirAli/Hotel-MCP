@@ -1,7 +1,10 @@
-
 import { NextRequest, NextResponse } from 'next/server'
 import { prisma } from '@/lib/db/prisma'
 import { verifyToken } from '@/lib/auth/jwt'
+import {
+  sendManagerApprovalNotification,
+  sendManagerRejectionNotification,
+} from '@/lib/email/verification'
 import { z } from 'zod'
 
 const approveSchema = z.object({
@@ -23,7 +26,10 @@ export async function POST(request: NextRequest) {
     }
 
     // Verify admin
-    const token = request.headers.get('Authorization')?.replace('Bearer ', '')
+    const token =
+      request.cookies.get('token')?.value ||
+      request.headers.get('Authorization')?.replace('Bearer ', '')
+
     if (!token) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }
@@ -37,7 +43,7 @@ export async function POST(request: NextRequest) {
 
     const registration = await prisma.hotelRegistration.findUnique({
       where: { id: registrationId },
-      include: { manager: true },
+      include: { manager: true, hotel: true },
     })
 
     if (!registration) {
@@ -46,95 +52,115 @@ export async function POST(request: NextRequest) {
 
     if (registration.status !== 'pending') {
       return NextResponse.json(
-        { error: 'Registration already processed' },
+        { error: `Registration has already been ${registration.status}` },
         { status: 400 }
       )
     }
 
     if (action === 'approve') {
-      // Create hotel
-      const hotel = await prisma.hotel.create({
-        data: {
-          name: registration.hotelName,
-          description: registration.description,
-          address: registration.hotelAddress,
-          city: registration.hotelCity,
-          country: registration.hotelCountry,
-          phone: registration.hotelPhone,
-          email: registration.hotelEmail,
-          status: 'approved',
-          approvedAt: new Date(),
-          approvedBy: payload.userId,
-          registrationId: registration.id,
-        },
-      })
+      let hotelId = registration.hotelId
+
+      if (hotelId) {
+        // Hotel was already created at registration with pending status -> activate it!
+        await prisma.hotel.update({
+          where: { id: hotelId },
+          data: {
+            status: 'approved',
+            approvedAt: new Date(),
+            approvedBy: payload.userId,
+          },
+        })
+      } else {
+        // Create hotel if not existing
+        const hotel = await prisma.hotel.create({
+          data: {
+            name: registration.hotelName,
+            description: registration.description,
+            address: registration.hotelAddress,
+            city: registration.hotelCity || 'Islamabad',
+            country: registration.hotelCountry || 'Pakistan',
+            phone: registration.hotelPhone,
+            email: registration.hotelEmail,
+            status: 'approved',
+            approvedAt: new Date(),
+            approvedBy: payload.userId,
+            registrationId: registration.id,
+          },
+        })
+        hotelId = hotel.id
+      }
 
       // Update registration
-      const updatedRegistration = await prisma.hotelRegistration.update({
+      await prisma.hotelRegistration.update({
         where: { id: registrationId },
         data: {
           status: 'approved',
           processedAt: new Date(),
           processedBy: payload.userId,
-          hotelId: hotel.id,
+          hotelId,
+          adminNotes: notes || 'Approved by Administrator',
         },
       })
 
-      // Update manager user with hotelId
+      // Update manager user with hotelId and active manager role
       if (registration.manager) {
         await prisma.user.update({
           where: { id: registration.manager.id },
           data: {
-            hotelId: hotel.id,
+            hotelId,
             role: 'hotel_manager',
           },
         })
       }
 
-      // Create default room types for the hotel
-      await prisma.roomType.createMany({
-        data: [
-          { hotelId: hotel.id, name: 'Standard Room', basePrice: 150, capacity: 2 },
-          { hotelId: hotel.id, name: 'Deluxe Suite', basePrice: 300, capacity: 2 },
-          { hotelId: hotel.id, name: 'Executive Suite', basePrice: 500, capacity: 4 },
-        ],
-      })
+      // Dispatch Approval Notification Email to Manager
+      await sendManagerApprovalNotification(
+        registration.managerEmail,
+        registration.hotelName,
+        registration.managerFirstName ? `${registration.managerFirstName} ${registration.managerLastName}` : undefined
+      )
 
       return NextResponse.json({
         success: true,
-        message: 'Hotel approved successfully',
-        data: { hotelId: hotel.id },
+        message: `Hotel "${registration.hotelName}" has been successfully approved and is now live!`,
+        data: { hotelId },
       })
     } else {
-      // Reject
+      // Reject Action
       await prisma.hotelRegistration.update({
         where: { id: registrationId },
         data: {
           status: 'rejected',
           processedAt: new Date(),
           processedBy: payload.userId,
-          adminNotes: notes,
+          adminNotes: notes || 'Declined by Administrator',
         },
       })
 
-      // Delete the manager user (or keep as guest)
-      // For now, we'll keep them but change role to guest
-      if (registration.manager) {
-        await prisma.user.update({
-          where: { id: registration.manager.id },
-          data: { role: 'guest' },
+      if (registration.hotelId) {
+        await prisma.hotel.update({
+          where: { id: registration.hotelId },
+          data: { status: 'rejected' },
         })
       }
 
+      // Dispatch Rejection Notification Email to Manager
+      await sendManagerRejectionNotification(
+        registration.managerEmail,
+        registration.hotelName,
+        registration.managerFirstName ? `${registration.managerFirstName} ${registration.managerLastName}` : undefined,
+        notes
+      )
+
       return NextResponse.json({
         success: true,
-        message: 'Registration rejected',
+        message: `Registration for "${registration.hotelName}" has been rejected.`,
       })
     }
   } catch (error) {
     console.error('Approval error:', error)
     return NextResponse.json(
-      { error: 'Internal server error' },
+      { error: 'Internal server error during approval' },
       { status: 500 }
     )
   }

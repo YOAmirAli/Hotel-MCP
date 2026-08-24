@@ -14,8 +14,51 @@ export async function POST(request: NextRequest) {
     return errorResponse(parsed.error.issues[0]?.message || 'Invalid input', 400)
   }
 
-  const roomType = await prisma.roomType.findUnique({ where: { id: parsed.data.roomTypeId } })
-  if (!roomType) return errorResponse('Room type not found', 404)
+  const roomType = await prisma.roomType.findUnique({
+    where: { id: parsed.data.roomTypeId },
+    include: { hotel: true },
+  })
+  if (!roomType || !roomType.hotel) return errorResponse('Room category or hotel not found', 404)
+
+  const hotel = roomType.hotel
+
+  // 1. Check Total Hotel Room Capacity Limit
+  if (hotel.totalRooms && hotel.totalRooms > 0) {
+    const currentTotalRooms = await prisma.room.count({
+      where: {
+        roomType: { hotelId: hotel.id },
+      },
+    })
+
+    if (currentTotalRooms >= hotel.totalRooms) {
+      return errorResponse(
+        `Cannot add room: Maximum capacity limit of ${hotel.totalRooms} rooms reached for ${hotel.name}. (Currently ${currentTotalRooms}/${hotel.totalRooms} rooms exist). Increase total rooms in hotel settings first.`,
+        400
+      )
+    }
+  }
+
+  // 2. Check Floor-Specific Room Limit (if configured)
+  const floorNum = parsed.data.floor
+  const socialObj = (hotel.socialLinks as any) || {}
+  const floorLimits = socialObj.floorLimits || {}
+  const maxForFloor = floorLimits[String(floorNum)] || floorLimits[Number(floorNum)]
+
+  if (maxForFloor && Number(maxForFloor) > 0) {
+    const currentOnFloor = await prisma.room.count({
+      where: {
+        floor: floorNum,
+        roomType: { hotelId: hotel.id },
+      },
+    })
+
+    if (currentOnFloor >= Number(maxForFloor)) {
+      return errorResponse(
+        `Cannot add room: Floor ${floorNum} has reached its predefined maximum capacity of ${maxForFloor} rooms. (Currently ${currentOnFloor}/${maxForFloor} rooms on this floor).`,
+        400
+      )
+    }
+  }
 
   const existing = await prisma.room.findUnique({ where: { roomNumber: parsed.data.roomNumber } })
   if (existing) return errorResponse('Room number already exists', 409)
@@ -37,12 +80,40 @@ export async function PATCH(request: NextRequest) {
 
   if (!id) return errorResponse('Room id is required', 400)
 
-  const existing = await prisma.room.findUnique({ where: { id } })
-  if (!existing) return errorResponse('Room not found', 404)
+  const existing = await prisma.room.findUnique({
+    where: { id },
+    include: { roomType: { include: { hotel: true } } },
+  })
+  if (!existing || !existing.roomType?.hotel) return errorResponse('Room not found', 404)
 
   const parsed = roomSchema.partial().safeParse(updates)
   if (!parsed.success) {
     return errorResponse(parsed.error.issues[0]?.message || 'Invalid input', 400)
+  }
+
+  // If floor is changing, check destination floor limits
+  if (parsed.data.floor !== undefined && parsed.data.floor !== existing.floor) {
+    const hotel = existing.roomType.hotel
+    const destFloor = parsed.data.floor
+    const socialObj = (hotel.socialLinks as any) || {}
+    const floorLimits = socialObj.floorLimits || {}
+    const maxForFloor = floorLimits[String(destFloor)] || floorLimits[Number(destFloor)]
+
+    if (maxForFloor && Number(maxForFloor) > 0) {
+      const currentOnFloor = await prisma.room.count({
+        where: {
+          floor: destFloor,
+          roomType: { hotelId: hotel.id },
+        },
+      })
+
+      if (currentOnFloor >= Number(maxForFloor)) {
+        return errorResponse(
+          `Cannot move room to Floor ${destFloor}: Destination floor is already at maximum capacity (${currentOnFloor}/${maxForFloor} rooms).`,
+          400
+        )
+      }
+    }
   }
 
   if (parsed.data.roomNumber && parsed.data.roomNumber !== existing.roomNumber) {

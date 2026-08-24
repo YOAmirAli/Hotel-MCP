@@ -23,18 +23,27 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ error: 'User not found' }, { status: 404 })
     }
 
-    // Find guest linked to user
-    const guest = await prisma.guest.findFirst({
-      where: { email: user.email },
+    // Find guests linked to user by userId or email
+    const guests = await prisma.guest.findMany({
+      where: {
+        OR: [
+          { userId: user.id },
+          { email: { equals: user.email, mode: 'insensitive' } },
+        ],
+      },
+      select: { id: true },
     })
 
-    if (!guest) {
-      return NextResponse.json({ data: [] })
+    if (!guests || guests.length === 0) {
+      return NextResponse.json({ success: true, data: [] })
     }
 
+    const guestIds = guests.map((g) => g.id)
+
     const bookings = await prisma.booking.findMany({
-      where: { guestId: guest.id },
+      where: { guestId: { in: guestIds } },
       include: {
+        guest: true,
         room: {
           include: {
             roomType: {

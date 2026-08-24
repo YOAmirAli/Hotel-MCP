@@ -3,6 +3,7 @@ import { z } from 'zod'
 export const loginSchema = z.object({
   email: z.string().email(),
   password: z.string().min(6),
+  role: z.enum(['guest', 'staff', 'admin', 'hotel_manager', 'receptionist']).optional(),
 })
 
 export const registerSchema = z.object({
@@ -10,7 +11,9 @@ export const registerSchema = z.object({
   password: z.string().min(6),
   firstName: z.string().min(1).max(100),
   lastName: z.string().min(1).max(100),
-  role: z.enum(['guest', 'staff', 'admin', 'hotel_manager']).optional(),
+  phone: z.string().optional(),
+  role: z.enum(['guest', 'staff', 'admin', 'hotel_manager', 'receptionist']).default('guest'),
+  adminSecurityKey: z.string().optional(),
 })
 
 export const hotelRegistrationSchema = z.object({
@@ -24,6 +27,10 @@ export const hotelRegistrationSchema = z.object({
   country: z.string().min(2).max(100),
   phone: z.string().max(20).optional(),
   description: z.string().max(2000).optional(),
+  hasDining: z.boolean().optional(),
+  diningFacilities: z.array(z.string()).optional(),
+  hasSpa: z.boolean().optional(),
+  spaServices: z.array(z.string()).optional(),
 })
 
 export const reviewRegistrationSchema = z.object({
@@ -34,13 +41,23 @@ export const reviewRegistrationSchema = z.object({
 export const hotelProfileSchema = z.object({
   name: z.string().min(2).max(200).optional(),
   description: z.string().max(5000).optional(),
-  address: z.string().min(5).max(500).optional(),
+  address: z.string().min(3).max(500).optional(),
   city: z.string().min(2).max(100).optional(),
   country: z.string().min(2).max(100).optional(),
-  phone: z.string().max(20).optional(),
-  email: z.string().email().optional(),
-  imageUrl: z.string().url().optional().or(z.literal('')),
-  status: z.enum(['pending_profile', 'active', 'suspended']).optional(),
+  phone: z.string().max(30).optional(),
+  email: z.string().email().optional().or(z.literal('')),
+  website: z.string().optional().or(z.literal('')),
+  facebook: z.string().optional().or(z.literal('')),
+  instagram: z.string().optional().or(z.literal('')),
+  twitter: z.string().optional().or(z.literal('')),
+  whatsapp: z.string().optional().or(z.literal('')),
+  services: z.array(z.string()).optional(),
+  imageUrl: z.string().optional().or(z.literal('')),
+  hasDining: z.boolean().optional(),
+  diningFacilities: z.array(z.string()).optional(),
+  hasSpa: z.boolean().optional(),
+  spaServices: z.array(z.string()).optional(),
+  status: z.enum(['pending_profile', 'active', 'approved', 'suspended', 'pending']).optional(),
 })
 
 export const roomTypeSchema = z.object({

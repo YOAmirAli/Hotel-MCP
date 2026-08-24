@@ -348,7 +348,7 @@ export const mcpTools = {
     const registration = await prisma.hotelRegistration.create({
       data: {
         hotelName: name,
-        managerEmail: email || 'admin@luxestay.com',
+        managerEmail: email || 'amirayub011@gmail.com',
         managerFirstName: 'Admin',
         managerLastName: 'User',
         status: 'approved',

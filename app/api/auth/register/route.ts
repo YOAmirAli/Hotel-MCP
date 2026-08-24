@@ -13,58 +13,73 @@ export async function POST(request: NextRequest) {
       return errorResponse(parsed.error.issues[0]?.message || 'Invalid input', 400)
     }
 
-    const { email, password, firstName, lastName, role = 'guest' } = parsed.data
+    const { email, password, firstName, lastName, phone, role = 'guest', adminSecurityKey } = parsed.data
 
-    // Only allow guest/staff self-registration; admin is seeded separately
-    if (role === 'admin' || role === 'hotel_manager') {
-      return errorResponse('Use the hotel registration endpoint for manager accounts', 400)
+    const normalizedEmail = email.toLowerCase().trim()
+
+    const existing = await prisma.user.findUnique({ where: { email: normalizedEmail } })
+    if (existing) {
+      return errorResponse('An account with this email address is already registered', 409)
     }
 
-    const existing = await prisma.user.findUnique({ where: { email } })
-    if (existing) {
-      return errorResponse('Email already registered', 409)
+    // Role-specific validations
+    if (role === 'admin') {
+      return errorResponse(
+        'Registration Denied: Platform Administrator is a singular restricted role and cannot be registered through public signup.',
+        403
+      )
+    }
+
+    if (role === 'receptionist') {
+      const hotelId = body.hotelId
+      if (!hotelId) {
+        return errorResponse('Hotel Selection Required: Please select a registered hotel property.', 400)
+      }
+
+      const activeReceptionistCount = await prisma.user.count({
+        where: {
+          hotelId: Number(hotelId),
+          role: 'receptionist',
+          receptionistStatus: { in: ['approved', 'pending'] },
+        },
+      })
+
+      if (activeReceptionistCount >= 3) {
+        return errorResponse(
+          'Receptionist Limit Reached: A single hotel property cannot have more than 3 receptionists.',
+          400
+        )
+      }
     }
 
     const hashed = await bcrypt.hash(password, 12)
     const user = await prisma.user.create({
-      data: { email, password: hashed, firstName, lastName, role },
+      data: {
+        email: normalizedEmail,
+        password: hashed,
+        firstName: firstName.trim(),
+        lastName: lastName.trim(),
+        phone: phone || null,
+        role,
+        isEmailVerified: false, // All roles require email OTP verification upon registration
+      },
     })
 
-    const userRole = user.role as 'guest' | 'hotel_manager' | 'staff' | 'admin'
+    const userRole = user.role as 'guest' | 'hotel_manager' | 'receptionist' | 'staff' | 'admin'
 
-    const token = signToken({
-      userId: user.id,
+    // Generate & send 6-digit OTP verification code to user's email
+    const { createAndSendVerificationOtp } = await import('@/lib/email/verification')
+    await createAndSendVerificationOtp(user.email, userRole, user.firstName)
+
+    return jsonResponse({
+      success: true,
+      requiresVerification: true,
       email: user.email,
       role: userRole,
-      hotelId: user.hotelId ?? undefined,
-    })
-
-    const response = jsonResponse(
-      {
-        success: true, // <-- ADDED THIS
-        token,
-        user: {
-          id: user.id,
-          email: user.email,
-          firstName: user.firstName,
-          lastName: user.lastName,
-          role: userRole,
-          hotelId: user.hotelId,
-        },
-      },
-      201
-    )
-
-    response.cookies.set('token', token, {
-      httpOnly: true,
-      secure: process.env.NODE_ENV === 'production',
-      sameSite: 'lax',
-      maxAge: 60 * 60 * 24 * 7,
-      path: '/',
-    })
-
-    return response
-  } catch {
-    return errorResponse('Registration failed', 500)
+      message: `Account registered successfully! A 6-digit security verification code has been dispatched to ${user.email}.`,
+    }, 201)
+  } catch (error: any) {
+    console.error('Registration error:', error)
+    return errorResponse(error?.message || 'Registration failed', 500)
   }
 }

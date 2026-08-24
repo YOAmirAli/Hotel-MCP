@@ -15,10 +15,15 @@ model User {
   firstName     String   @map("first_name") @db.VarChar(100)
   lastName      String   @map("last_name") @db.VarChar(100)
   phone         String?  @db.VarChar(20)
-  role          String   @default("guest") // guest, hotel_manager, staff, admin
-  hotelId       Int?     @map("hotel_id")
-  createdAt     DateTime @default(now()) @map("created_at")
-  updatedAt     DateTime @updatedAt @map("updated_at")
+  role          String   @default("guest") // guest, hotel_manager, receptionist, staff, admin
+  hotelId                   Int?      @map("hotel_id")
+  receptionistStatus        String?   @default("pending") @map("receptionist_status") // pending, approved, rejected
+  isEmailVerified           Boolean   @default(false) @map("is_email_verified")
+  emailVerificationOtp      String?   @map("email_verification_otp") @db.VarChar(10)
+  emailVerificationExpires  DateTime? @map("email_verification_expires")
+  isTwoFactorEnabled        Boolean   @default(true) @map("is_two_factor_enabled")
+  createdAt                 DateTime  @default(now()) @map("created_at")
+  updatedAt                 DateTime  @updatedAt @map("updated_at")
 
   hotel                  Hotel?               @relation("HotelStaff", fields: [hotelId], references: [id])
   hotelRegistrations     HotelRegistration[]  @relation("managerRegistrations")
@@ -40,20 +45,53 @@ model Hotel {
   phone           String?  @db.VarChar(20)
   email           String?  @db.VarChar(255)
   website         String?  @db.VarChar(255)
+  facebook        String?  @db.VarChar(255)
+  instagram       String?  @db.VarChar(255)
+  twitter         String?  @db.VarChar(255)
+  whatsapp        String?  @db.VarChar(50)
+  socialLinks     Json?    @map("social_links")
   imageUrl        String?  @map("image_url") @db.Text
+  totalFloors     Int?     @default(1) @map("total_floors")
+  totalRooms      Int?     @default(0) @map("total_rooms")
+  services        Json?
+  hasDining       Boolean  @default(false) @map("has_dining")
+  diningFacilities Json?   @map("dining_facilities")
+  hasSpa          Boolean  @default(false) @map("has_spa")
+  spaServices     Json?    @map("spa_services")
+  isFeatured      Boolean  @default(false) @map("is_featured")
   status          String   @default("pending") // pending, approved, rejected
   approvedAt      DateTime? @map("approved_at")
   approvedBy      Int?     @map("approved_by")
-  registrationId  Int      @unique @map("registration_id") // links to registration request
+  registrationId  Int?     @unique @map("registration_id") // links to registration request
   createdAt       DateTime @default(now()) @map("created_at")
   updatedAt       DateTime @updatedAt @map("updated_at")
 
   users           User[]              @relation("HotelStaff")
   roomTypes       RoomType[]
-  registration    HotelRegistration   @relation("HotelFromRegistration", fields: [registrationId], references: [id])
+  foodItems       FoodItem[]
+  foodOrders      FoodOrder[]
+  registration    HotelRegistration?  @relation("HotelFromRegistration", fields: [registrationId], references: [id])
   approvedByUser  User?               @relation("ApprovedHotels", fields: [approvedBy], references: [id])
 
   @@map("hotels")
+}
+
+// Food & Dining Items
+model FoodItem {
+  id          Int      @id @default(autoincrement())
+  hotelId     Int      @map("hotel_id")
+  name        String   @db.VarChar(150)
+  description String?  @db.Text
+  category    String   @db.VarChar(50) // breakfast, lunch, dinner, snack, beverage, dessert, buffet
+  price       Float
+  imageUrl    String?  @map("image_url") @db.Text
+  isAvailable Boolean  @default(true) @map("is_available")
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  hotel       Hotel    @relation(fields: [hotelId], references: [id], onDelete: Cascade)
+
+  @@map("food_items")
 }
 
 // Hotel Registration Requests
@@ -70,6 +108,10 @@ model HotelRegistration {
   hotelPhone      String?  @map("hotel_phone") @db.VarChar(20)
   hotelEmail      String?  @map("hotel_email") @db.VarChar(255)
   description     String?  @db.Text
+  hasDining       Boolean  @default(false) @map("has_dining")
+  diningFacilities Json?   @map("dining_facilities")
+  hasSpa          Boolean  @default(false) @map("has_spa")
+  spaServices     Json?    @map("spa_services")
   status          String   @default("pending") // pending, approved, rejected
   adminNotes      String?  @map("admin_notes") @db.Text
   submittedAt     DateTime @default(now()) @map("submitted_at")
@@ -103,14 +145,15 @@ model RoomType {
 
 // Individual rooms
 model Room {
-  id           Int      @id @default(autoincrement())
-  roomTypeId   Int      @map("room_type_id")
-  roomNumber   String   @unique @map("room_number") @db.VarChar(10)
-  floor        Int
-  status       String   @default("available")
-  bookings     Booking[]
-  housekeepings Housekeeping[]
-  roomType     RoomType @relation(fields: [roomTypeId], references: [id])
+  id               Int            @id @default(autoincrement())
+  roomTypeId       Int            @map("room_type_id")
+  roomNumber       String         @unique @map("room_number") @db.VarChar(10)
+  floor            Int
+  status           String         @default("available")
+  maintenanceNotes String?        @map("maintenance_notes") @db.Text
+  bookings         Booking[]
+  housekeepings    Housekeeping[]
+  roomType         RoomType       @relation(fields: [roomTypeId], references: [id])
 
   @@map("rooms")
 }
@@ -138,6 +181,7 @@ model Booking {
   id            Int      @id @default(autoincrement())
   guestId       Int      @map("guest_id")
   roomId        Int      @map("room_id")
+  roomCount     Int      @default(1) @map("room_count")
   checkIn       DateTime @map("check_in") @db.Date
   checkOut      DateTime @map("check_out") @db.Date
   status        String   @default("pending")
@@ -180,4 +224,26 @@ model Housekeeping {
   booking    Booking? @relation(fields: [bookingId], references: [id])
 
   @@map("housekeeping")
+}
+
+// In-Room Dining & Food Orders
+model FoodOrder {
+  id            Int       @id @default(autoincrement())
+  hotelId       Int       @map("hotel_id")
+  guestName     String    @map("guest_name") @db.VarChar(100)
+  guestEmail    String    @map("guest_email") @db.VarChar(255)
+  guestPhone    String?   @map("guest_phone") @db.VarChar(50)
+  roomNumber    String?   @map("room_number") @db.VarChar(20)
+  items         Json
+  totalAmount   Float     @map("total_amount")
+  isFreeOrder   Boolean   @default(false) @map("is_free_order")
+  orderedByRole String    @default("guest") @map("ordered_by_role")
+  status        String    @default("pending") // pending, preparing, delivered, cancelled
+  instructions  String?   @db.Text
+  createdAt     DateTime  @default(now()) @map("created_at")
+  updatedAt     DateTime  @updatedAt @map("updated_at")
+
+  hotel         Hotel     @relation(fields: [hotelId], references: [id], onDelete: Cascade)
+
+  @@map("food_orders")
 }

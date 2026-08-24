@@ -4,6 +4,7 @@ export type { UserRole }
 
 export const rolePermissions = {
   guest: ['read:own-bookings', 'create:booking', 'update:own-profile'],
+  receptionist: ['read:own-rooms', 'create:booking', 'read:all-bookings', 'update:booking'],
   staff: ['read:all-bookings', 'update:booking', 'read:rooms', 'update:rooms', 'read:guests'],
   hotel_manager: [
     'read:own-hotel',

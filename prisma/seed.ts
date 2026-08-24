@@ -8,26 +8,27 @@ async function main() {
 
   // 1. Create Admin
   const adminExists = await prisma.user.findUnique({
-    where: { email: 'admin@luxestay.com' }
+    where: { email: 'amirayub011@gmail.com' }
   })
   if (!adminExists) {
     await prisma.user.create({
       data: {
-        email: 'admin@luxestay.com',
-        password: bcrypt.hashSync('admin123', 12),
-        firstName: 'Admin',
-        lastName: 'User',
+        email: 'amirayub011@gmail.com',
+        password: bcrypt.hashSync('1234567', 12),
+        firstName: 'Amir',
+        lastName: 'Ayub',
         role: 'admin',
+        isEmailVerified: true,
       }
     })
-    console.log('✅ Admin created (admin@luxestay.com / admin123)')
+    console.log('✅ Admin created (amirayub011@gmail.com / 1234567)')
   }
 
-  // Define 3 Default Hotels
+  // Define 2 Default Hotels
   const hotelsData = [
     {
       id: 1,
-      name: 'Grand Islamabad Hotel',
+      name: 'Grand Islamabad Hotel & Luxury Suites',
       description: 'Experience premier hospitality in the diplomatic enclave of Islamabad. Offering majestic Margalla views, fine international dining, rooftop pool, and 24/7 concierge service.',
       address: 'F-6 Markaz, Islamabad',
       city: 'Islamabad',
@@ -56,33 +57,6 @@ async function main() {
           capacity: 6,
           imageUrl: 'https://images.unsplash.com/photo-1578683010236-d716f9a3f461?w=800&h=600&fit=crop',
           amenities: ['Private Balcony', 'Personal Butler', 'Jacuzzi', 'Dining Hall', 'Chauffeur Service']
-        }
-      ]
-    },
-    {
-      id: 2,
-      name: 'Serena Resort & Spa',
-      description: 'Set amid 6 acres of lush gardens in Islamabad, Serena Resort combines traditional heritage architecture with world-class wellness treatments, temperature-controlled pools, and gourmet dining.',
-      address: 'Khayaban-e-Suhrawardy, Sector G-5, Islamabad',
-      city: 'Islamabad',
-      country: 'Pakistan',
-      phone: '+92 51 287 4000',
-      email: 'reservations@serenaresort.com',
-      imageUrl: 'https://images.unsplash.com/photo-1542314831-068cd1dbfeeb?w=800&h=600&fit=crop',
-      roomTypes: [
-        {
-          name: 'Garden Sanctuary Suite',
-          basePrice: 22000,
-          capacity: 2,
-          imageUrl: 'https://images.unsplash.com/photo-1618773928121-c32242e63f39?w=800&h=600&fit=crop',
-          amenities: ['Private Terrace', 'Spa Pass Included', 'WiFi', 'Organic Breakfast', 'King Bed']
-        },
-        {
-          name: 'Royal Heritage Suite',
-          basePrice: 38000,
-          capacity: 4,
-          imageUrl: 'https://images.unsplash.com/photo-1591088398332-8a7791972843?w=800&h=600&fit=crop',
-          amenities: ['Garden View', 'Marble Bath', 'Espresso Machine', '24h Room Service']
         }
       ]
     },
@@ -148,6 +122,8 @@ async function main() {
         phone: hData.phone,
         email: hData.email,
         imageUrl: hData.imageUrl,
+        hasSpa: Boolean((hData as any).hasSpa),
+        spaServices: (hData as any).spaServices || null,
         status: 'approved',
       },
       create: {
@@ -159,11 +135,37 @@ async function main() {
         phone: hData.phone,
         email: hData.email,
         imageUrl: hData.imageUrl,
+        hasSpa: Boolean((hData as any).hasSpa),
+        spaServices: (hData as any).spaServices || null,
         status: 'approved',
         registrationId: reg.id,
       },
     })
     console.log(`✅ Hotel created/updated: ${hotel.name}`)
+
+    // Create/update manager user account for this hotel
+    const managerEmail = hData.id === 1 
+      ? 'manager@grandislamabad.com' 
+      : hData.id === 2 
+      ? 'manager@serenaresort.com' 
+      : 'manager@margallaheights.com'
+
+    const managerUser = await prisma.user.upsert({
+      where: { email: managerEmail },
+      update: {
+        hotelId: hotel.id,
+        role: 'hotel_manager',
+      },
+      create: {
+        email: managerEmail,
+        password: bcrypt.hashSync('manager123', 12),
+        firstName: 'Manager',
+        lastName: hData.name.split(' ')[0],
+        role: 'hotel_manager',
+        hotelId: hotel.id,
+      },
+    })
+    console.log(`✅ Manager account created: ${managerEmail} / manager123 (Managing: ${hotel.name})`)
 
     for (const rt of hData.roomTypes) {
       const existingRt = await prisma.roomType.findFirst({

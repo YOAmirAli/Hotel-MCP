@@ -8,12 +8,19 @@ interface Stats {
   pendingRegistrations: number
   approvedHotels: number
   totalUsers: number
-  totalRooms: number
+  totalRooms?: number
+  occupiedRooms?: number
+  totalBookings?: number
+  totalRevenue?: number
+  occupancyRate?: number
 }
 
 export default function AdminDashboard() {
   const [stats, setStats] = useState<Stats | null>(null)
   const [loading, setLoading] = useState(true)
+  const [showResetModal, setShowResetModal] = useState(false)
+  const [resetting, setResetting] = useState(false)
+  const [resetMessage, setResetMessage] = useState('')
 
   useEffect(() => {
     async function fetchStats() {
@@ -24,7 +31,7 @@ export default function AdminDashboard() {
         const data = await res.json()
         if (data.success) setStats(data.data)
       } catch (error) {
-        console.error(error)
+        console.error('Error fetching admin stats:', error)
       } finally {
         setLoading(false)
       }
@@ -34,91 +41,273 @@ export default function AdminDashboard() {
 
   if (loading) {
     return (
-      <div className="flex items-center justify-center h-64">
-        <div className="w-12 h-12 border-4 border-emerald-500 border-t-transparent rounded-full animate-spin"></div>
+      <div className="flex flex-col items-center justify-center h-80 space-y-3">
+        <div className="w-10 h-10 border-3 border-emerald-500 border-t-transparent rounded-full animate-spin"></div>
+        <p className="text-sm font-medium text-slate-500">Loading admin metrics...</p>
       </div>
     )
   }
 
-  const statCards = [
-    { label: 'Total Registrations', value: stats?.totalRegistrations || 0, icon: '📋', color: 'from-blue-50 to-blue-100 border-blue-200 text-blue-700' },
-    { label: 'Pending Approval', value: stats?.pendingRegistrations || 0, icon: '⏳', color: 'from-yellow-50 to-yellow-100 border-yellow-200 text-yellow-700' },
-    { label: 'Approved Hotels', value: stats?.approvedHotels || 0, icon: '🏨', color: 'from-green-50 to-green-100 border-green-200 text-green-700' },
-    { label: 'Total Rooms', value: stats?.totalRooms || 0, icon: '🛏️', color: 'from-purple-50 to-purple-100 border-purple-200 text-purple-700' },
-    { label: 'Total Users', value: stats?.totalUsers || 0, icon: '👤', color: 'from-indigo-50 to-indigo-100 border-indigo-200 text-indigo-700' },
+  const managementCards = [
+    {
+      id: 'hotels',
+      href: '/admin/hotels',
+      title: 'Registered Hotels',
+      count: `${stats?.approvedHotels || 0} Active Properties`,
+      desc: 'View registered luxury hotels, inspect building floors, rooms, and assigned managers.',
+      icon: 'hotel',
+      badge: 'Active Hotels',
+      badgeClass: 'bg-emerald-50 text-emerald-800 border-emerald-200',
+      iconBg: 'bg-emerald-100 text-emerald-700',
+    },
+    {
+      id: 'registrations',
+      href: '/admin/registrations',
+      title: 'Property Approvals',
+      count: stats?.pendingRegistrations ? `${stats.pendingRegistrations} Pending Reviews` : 'Up to Date',
+      desc: 'Review, approve, or reject new hotel onboarding requests from property owners.',
+      icon: 'assignment_turned_in',
+      badge: stats?.pendingRegistrations ? `${stats.pendingRegistrations} Needs Action` : 'All Clear',
+      badgeClass: stats?.pendingRegistrations ? 'bg-amber-50 text-amber-800 border-amber-200 animate-pulse font-bold' : 'bg-slate-50 text-slate-700 border-slate-200',
+      iconBg: 'bg-amber-100 text-amber-700',
+    },
+    {
+      id: 'users',
+      href: '/admin/users',
+      title: 'Platform Users',
+      count: `${stats?.totalUsers || 0} Platform Accounts`,
+      desc: 'Manage registered guests, hotel managers, and front desk receptionist accounts.',
+      icon: 'group',
+      badge: 'Platform Accounts',
+      badgeClass: 'bg-sky-50 text-sky-800 border-sky-200',
+      iconBg: 'bg-sky-100 text-sky-700',
+    },
+    {
+      id: 'showcase',
+      href: '/admin/hotels?tab=featured',
+      title: 'Landing Showcase',
+      count: 'Curate Properties',
+      desc: 'Select and curate which luxury hotels appear featured on the platform landing page.',
+      icon: 'auto_awesome',
+      badge: '★ Featured',
+      badgeClass: 'bg-purple-50 text-purple-800 border-purple-200 font-bold',
+      iconBg: 'bg-purple-100 text-purple-700',
+    },
   ]
 
+  async function handleResetPlatform() {
+    setResetting(true)
+    setResetMessage('')
+    try {
+      const res = await fetch('/api/admin/reset-data', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${localStorage.getItem('token')}` },
+      })
+      const data = await res.json()
+      if (data.success) {
+        setResetMessage(data.message || 'Platform data reset cleanly!')
+        setTimeout(() => {
+          window.location.reload()
+        }, 1500)
+      } else {
+        setResetMessage(data.error || 'Failed to reset platform data')
+      }
+    } catch {
+      setResetMessage('Error resetting platform data')
+    } finally {
+      setResetting(false)
+    }
+  }
+
   return (
-    <div>
-      <div className="mb-8">
-        <h2 className="text-2xl font-bold text-gray-900">Admin Dashboard</h2>
-        <p className="text-gray-600 mt-1">Overview of your hotel platform</p>
+    <div className="space-y-8 animate-fade-in max-w-7xl mx-auto">
+      
+      {/* Sleek Admin Welcome Banner */}
+      <div className="bg-slate-900 text-white p-7 sm:p-9 rounded-3xl relative overflow-hidden shadow-lg border border-slate-800 flex flex-col md:flex-row md:items-center justify-between gap-6">
+        <div className="space-y-2 max-w-xl">
+          <div className="flex items-center gap-2">
+            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
+              <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
+              Platform System Operational
+            </span>
+          </div>
+          <h1 className="text-2xl sm:text-3xl font-bold font-serif text-white tracking-tight">
+            LuxeStay Platform Governance
+          </h1>
+          <p className="text-xs sm:text-sm text-slate-300 font-normal leading-relaxed">
+            Centralized administration suite for verified property registrations, registered hotels, and platform users.
+          </p>
+        </div>
+
+        <div className="flex items-center gap-3">
+          <Link
+            href="/admin/hotels"
+            className="px-5 py-3 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs font-bold uppercase tracking-wider transition-all flex items-center gap-2 shadow-md hover:shadow-lg cursor-pointer"
+          >
+            <span className="material-symbols-outlined text-lg">hotel</span>
+            <span>View Registered Hotels</span>
+          </Link>
+        </div>
       </div>
 
-      {/* Stats Grid */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-5 mb-8">
-        {statCards.map((card) => (
-          <div
-            key={card.label}
-            className={`bg-gradient-to-br ${card.color} p-6 rounded-xl border shadow-sm hover:shadow-md transition-all`}
-          >
-            <div className="flex items-start justify-between">
-              <div>
-                <p className="text-sm font-medium opacity-80">{card.label}</p>
-                <p className="text-2xl font-bold mt-1">{card.value}</p>
+      {/* Platform Financial & Performance Metrics Bar */}
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-5">
+        <div className="bg-gradient-to-br from-emerald-900 via-emerald-950 to-slate-950 text-white p-6 rounded-3xl border border-emerald-800 shadow-md space-y-2">
+          <div className="flex items-center justify-between">
+            <span className="text-[10px] font-extrabold uppercase tracking-wider text-emerald-300 bg-emerald-500/20 px-2.5 py-0.5 rounded-full border border-emerald-500/30">
+              💰 Platform Financials
+            </span>
+            <span className="material-symbols-outlined text-emerald-400 text-xl">payments</span>
+          </div>
+          <p className="text-2xl sm:text-3xl font-black font-serif-title text-white">
+            PKR {(stats?.totalRevenue || 0).toLocaleString()}
+          </p>
+          <p className="text-xs text-slate-300 font-medium">Gross Platform Booking Revenue</p>
+        </div>
+
+        <div className="bg-white p-6 rounded-3xl border border-slate-200/80 shadow-sm space-y-2">
+          <div className="flex items-center justify-between">
+            <span className="text-[10px] font-extrabold uppercase tracking-wider text-blue-700 bg-blue-50 px-2.5 py-0.5 rounded-full border border-blue-200">
+              📊 Reservation Volume
+            </span>
+            <span className="material-symbols-outlined text-blue-600 text-xl">book_online</span>
+          </div>
+          <p className="text-2xl sm:text-3xl font-black font-serif-title text-slate-900">
+            {stats?.totalBookings || 0} Bookings
+          </p>
+          <p className="text-xs text-slate-500 font-medium">Total Guest Reservations Processed</p>
+        </div>
+
+        <div className="bg-white p-6 rounded-3xl border border-slate-200/80 shadow-sm space-y-2">
+          <div className="flex items-center justify-between">
+            <span className="text-[10px] font-extrabold uppercase tracking-wider text-purple-700 bg-purple-50 px-2.5 py-0.5 rounded-full border border-purple-200">
+              🏢 Property Occupancy
+            </span>
+            <span className="material-symbols-outlined text-purple-600 text-xl">bedroom_parent</span>
+          </div>
+          <p className="text-2xl sm:text-3xl font-black font-serif-title text-slate-900">
+            {stats?.occupancyRate || 0}% Live Rate
+          </p>
+          <p className="text-xs text-slate-500 font-medium">
+            {stats?.occupiedRooms || 0} / {stats?.totalRooms || 0} Rooms Currently Occupied
+          </p>
+        </div>
+      </div>
+
+      {/* Interactive Platform Management Cards */}
+      <div className="space-y-4">
+        <div className="flex items-center justify-between">
+          <h2 className="text-base sm:text-lg font-bold text-slate-900 flex items-center gap-2">
+            <span className="material-symbols-outlined text-emerald-600">tune</span>
+            <span>Platform Overview & Shortcut Management</span>
+          </h2>
+          <span className="text-xs text-slate-500 font-medium">Click any card to inspect & manage</span>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
+          {managementCards.map((item) => (
+            <Link
+              key={item.id}
+              href={item.href}
+              className="group p-6 bg-white rounded-3xl border border-slate-200/80 hover:border-emerald-500 hover:shadow-lg transition-all duration-300 flex flex-col justify-between cursor-pointer space-y-4"
+            >
+              <div className="space-y-3">
+                <div className="flex items-center justify-between">
+                  <div className={`w-12 h-12 rounded-2xl ${item.iconBg} flex items-center justify-center group-hover:scale-105 transition-transform`}>
+                    <span className="material-symbols-outlined text-2xl">{item.icon}</span>
+                  </div>
+                  <span className={`text-[10px] font-extrabold px-2.5 py-1 rounded-full border ${item.badgeClass}`}>
+                    {item.badge}
+                  </span>
+                </div>
+
+                <div>
+                  <h3 className="font-extrabold text-lg text-slate-900 group-hover:text-emerald-700 transition-colors">
+                    {item.title}
+                  </h3>
+                  <p className="text-xs text-slate-500 font-medium mt-1 leading-relaxed">
+                    {item.desc}
+                  </p>
+                </div>
               </div>
-              <span className="text-3xl">{card.icon}</span>
+
+              <div className="pt-3 border-t border-slate-100 flex items-center justify-between text-xs font-bold text-emerald-700 group-hover:text-emerald-800">
+                <span>{item.count}</span>
+                <span className="flex items-center gap-1 group-hover:translate-x-1 transition-transform">
+                  Inspect Details ➔
+                </span>
+              </div>
+            </Link>
+          ))}
+        </div>
+      </div>
+
+      {/* PLATFORM TESTING RESET TOOL */}
+      <div className="bg-rose-50/60 border border-rose-200 rounded-3xl p-6 sm:p-7 flex flex-col sm:flex-row items-center justify-between gap-4">
+        <div>
+          <h3 className="font-extrabold text-base text-rose-950 flex items-center gap-2">
+            <span>🧹 Reset Platform & Clear Test Data</span>
+          </h3>
+          <p className="text-xs text-slate-600 font-medium mt-1">
+            Cleanly reset extra test hotels, bookings, and test manager accounts back to the clean baseline state.
+          </p>
+        </div>
+
+        <button
+          type="button"
+          onClick={() => setShowResetModal(true)}
+          className="px-5 py-2.5 bg-rose-600 hover:bg-rose-700 text-white rounded-xl text-xs font-extrabold uppercase tracking-wider shadow-sm transition-all whitespace-nowrap cursor-pointer"
+        >
+          Clear All Test Data
+        </button>
+      </div>
+
+      {/* RESET CONFIRMATION MODAL */}
+      {showResetModal && (
+        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-white max-w-md w-full rounded-3xl p-6 sm:p-8 border border-rose-300 shadow-2xl space-y-4">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+              <h3 className="font-extrabold text-lg text-rose-900">Confirm Reset Platform Data</h3>
+              <button
+                type="button"
+                onClick={() => setShowResetModal(false)}
+                className="text-slate-400 hover:text-slate-700 text-lg font-bold"
+              >
+                ✕
+              </button>
+            </div>
+
+            {resetMessage && (
+              <div className="p-3 bg-rose-100 border border-rose-300 text-rose-900 text-xs rounded-xl font-bold">
+                {resetMessage}
+              </div>
+            )}
+
+            <p className="text-xs text-slate-600 font-medium leading-relaxed">
+              Are you sure you want to reset all test bookings, extra hotels, and guest records back to the clean baseline state?
+            </p>
+
+            <div className="pt-2 flex gap-3">
+              <button
+                type="button"
+                onClick={() => setShowResetModal(false)}
+                disabled={resetting}
+                className="flex-1 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold rounded-xl text-xs uppercase"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={handleResetPlatform}
+                disabled={resetting}
+                className="flex-1 py-2.5 bg-rose-600 hover:bg-rose-700 text-white font-extrabold rounded-xl text-xs uppercase shadow-md cursor-pointer"
+              >
+                {resetting ? 'Resetting...' : 'Confirm Reset Data'}
+              </button>
             </div>
           </div>
-        ))}
-      </div>
-
-      {/* Action Cards */}
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-        <div className="bg-white p-6 rounded-xl border border-gray-200 shadow-sm hover:shadow-md transition-shadow">
-          <h3 className="font-semibold text-gray-900 mb-4 flex items-center gap-2">
-            <span>⚡</span> Quick Actions
-          </h3>
-          <div className="flex flex-wrap gap-3">
-            <Link
-              href="/admin/registrations"
-              className="px-4 py-2 bg-emerald-600 text-white rounded-lg text-sm font-medium hover:bg-emerald-700 transition-colors"
-            >
-              Review Registrations
-            </Link>
-            <Link
-              href="/admin/hotels"
-              className="px-4 py-2 bg-blue-600 text-white rounded-lg text-sm font-medium hover:bg-blue-700 transition-colors"
-            >
-              Manage Hotels
-            </Link>
-            <Link
-              href="/admin/rooms"
-              className="px-4 py-2 bg-purple-600 text-white rounded-lg text-sm font-medium hover:bg-purple-700 transition-colors"
-            >
-              View All Rooms
-            </Link>
-          </div>
         </div>
-
-        <div className="bg-gradient-to-br from-indigo-50 to-indigo-100/50 p-6 rounded-xl border border-indigo-200 shadow-sm hover:shadow-md transition-shadow">
-          <h3 className="font-semibold text-gray-900 mb-3 flex items-center gap-2">
-            <span>🤖</span> AI Admin Assistant
-          </h3>
-          <p className="text-sm text-gray-700 mb-3">
-            Use the chat widget (bottom-right corner) to manage users, hotels, and registrations via natural language.
-          </p>
-          <div className="text-xs text-gray-600 bg-white/70 p-3 rounded-lg border border-indigo-100">
-            <p className="font-medium">Try commands like:</p>
-            <ul className="list-disc list-inside mt-1 space-y-1">
-              <li><code className="bg-gray-200 px-1 rounded">remove user john@example.com</code></li>
-              <li><code className="bg-gray-200 px-1 rounded">approve registration 123</code></li>
-              <li><code className="bg-gray-200 px-1 rounded">reject hotel Grand Islamabad</code></li>
-              <li><code className="bg-gray-200 px-1 rounded">how many hotels are registered</code></li>
-            </ul>
-          </div>
-        </div>
-      </div>
+      )}
     </div>
   )
 }

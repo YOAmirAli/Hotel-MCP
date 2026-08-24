@@ -1,36 +1,140 @@
 "use client"
 
-import { useState } from 'react'
-import { useRouter } from 'next/navigation'
+import { useState, useEffect, Suspense } from 'react'
+import { useRouter, useSearchParams } from 'next/navigation'
 import Link from 'next/link'
 import Image from 'next/image'
 
-export default function LoginPage() {
+type RoleType = 'guest' | 'hotel_manager' | 'receptionist' | 'admin'
+
+interface RoleConfig {
+  id: RoleType
+  label: string
+  shortLabel: string
+  icon: string
+  badge: string
+  description: string
+  demoEmail: string
+  demoPass: string
+  defaultPlaceholder: string
+}
+
+const ROLES: RoleConfig[] = [
+  {
+    id: 'guest',
+    label: 'Guest / Traveler',
+    shortLabel: 'Guest',
+    icon: 'person',
+    badge: 'Guest Sanctuary',
+    description: 'Explore luxury properties, reserve handcrafted suites, and track bookings.',
+    demoEmail: 'amirayub011@gmail.com',
+    demoPass: '1234567',
+    defaultPlaceholder: 'amirayub011@gmail.com',
+  },
+  {
+    id: 'hotel_manager',
+    label: 'Hotel Manager',
+    shortLabel: 'Manager',
+    icon: 'apartment',
+    badge: 'Property Portal',
+    description: 'Manage hotel suites, live room availability, dining menus, and staff requests.',
+    demoEmail: 'amirayub011@gmail.com',
+    demoPass: '1234567',
+    defaultPlaceholder: 'amirayub011@gmail.com',
+  },
+  {
+    id: 'receptionist',
+    label: 'Front Desk Receptionist',
+    shortLabel: 'Receptionist',
+    icon: 'desk',
+    badge: 'Front Desk Control',
+    description: 'Book walk-in guests, inspect live room grid by floor, and manage arrivals.',
+    demoEmail: 'amirayub011@gmail.com',
+    demoPass: '1234567',
+    defaultPlaceholder: 'amirayub011@gmail.com',
+  },
+  {
+    id: 'admin',
+    label: 'Platform Admin',
+    shortLabel: 'Admin',
+    icon: 'shield_person',
+    badge: 'System Governance',
+    description: 'Platform oversight, hotel verification approvals, and system-wide management.',
+    demoEmail: 'amirayub011@gmail.com',
+    demoPass: '123456',
+    defaultPlaceholder: 'amirayub011@gmail.com',
+  },
+]
+
+function LoginForm() {
   const router = useRouter()
-  const [email, setEmail] = useState('elitrekker@gmail.com')
+  const searchParams = useSearchParams()
+  const roleParam = searchParams.get('role') as RoleType | null
+
+  const [activeRole, setActiveRole] = useState<RoleType>(
+    roleParam && ['guest', 'hotel_manager', 'admin'].includes(roleParam) ? roleParam : 'guest'
+  )
+
+  const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [showPassword, setShowPassword] = useState(false)
   const [rememberMe, setRememberMe] = useState(true)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
+  const [loggedOutNotification, setLoggedOutNotification] = useState(false)
   const [currentSlide, setCurrentSlide] = useState(0)
+
+  // 1. AUTO LOGOUT ON MOUNT
+  useEffect(() => {
+    if (typeof window !== 'undefined') {
+      const hadSession = Boolean(localStorage.getItem('token') || localStorage.getItem('user'))
+      localStorage.removeItem('token')
+      localStorage.removeItem('user')
+      document.cookie = 'token=; path=/; max-age=0; expires=Thu, 01 Jan 1970 00:00:00 GMT'
+      window.dispatchEvent(new Event('auth-change'))
+
+      fetch('/api/auth/logout', { method: 'POST' }).catch(() => {})
+
+      if (hadSession) {
+        setLoggedOutNotification(true)
+        const timer = setTimeout(() => setLoggedOutNotification(false), 4000)
+        return () => clearTimeout(timer)
+      }
+    }
+  }, [])
+
+  // Sync role selection
+  useEffect(() => {
+    if (roleParam && ['guest', 'hotel_manager', 'admin'].includes(roleParam)) {
+      setActiveRole(roleParam)
+    }
+  }, [roleParam])
+
+  const currentRoleConfig = ROLES.find((r) => r.id === activeRole) || ROLES[0]
 
   const slides = [
     {
-      image: '/images/beach_seaplane.jpg',
-      badgeTitle: 'Travel the World, Your Way!',
-      badgeDesc: 'Explore destinations at your pace, with personalized journeys & unforgettable experiences.',
-      headline: 'Explore the World, Beyond Boundaries!',
-      cta: 'Start your adventure today!'
+      image: '/images/luxury_resort.jpg',
+      badgeTitle: 'Indulge in Extraordinary Stays',
+      badgeDesc: 'Experience timeless elegance, panoramic vistas, and handcrafted suites across Pakistan.',
+      headline: 'Where Heritage Meets Modern Tranquility',
+      cta: 'Explore verified sanctuaries',
     },
     {
-      image: '/images/luxury_resort.jpg',
-      badgeTitle: 'Unmatched Luxury & Comfort',
-      badgeDesc: 'Relax in world-class resorts with stunning infinity views and premium hospitality.',
-      headline: 'Indulge in Extraordinary Stays',
-      cta: 'Book your dream escape!'
-    }
+      image: '/images/beach_seaplane.jpg',
+      badgeTitle: 'Enterprise Hospitality Management',
+      badgeDesc: 'Empowering hoteliers with seamless room inventory, dining curation, and live guest analytics.',
+      headline: 'Elevate Your Property Operations',
+      cta: 'Manager & Admin consoles',
+    },
   ]
+
+  // Quick-fill credentials helper
+  const handleQuickFill = (role: RoleConfig) => {
+    setEmail(role.demoEmail)
+    setPassword(role.demoPass)
+    setError('')
+  }
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault()
@@ -41,33 +145,40 @@ export default function LoginPage() {
       const res = await fetch('/api/auth/login', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email, password }),
+        body: JSON.stringify({
+          email: email.trim(),
+          password,
+          role: activeRole,
+        }),
       })
 
       const data = await res.json()
-      console.log('Login response:', data)
+
+      // Handle Manager / Admin Email Verification requirement
+      if (data.requiresVerification) {
+        router.push(
+          `/auth/verify-email?email=${encodeURIComponent(data.email || email)}&role=${data.role || activeRole}`
+        )
+        return
+      }
 
       if (data.success && data.token) {
         localStorage.setItem('token', data.token)
-        document.cookie = `token=${data.token}; path=/; max-age=604800`
-
-        const payload = JSON.parse(atob(data.token.split('.')[1]))
-
-        if (payload.role === 'admin') {
-          router.push('/admin')
-        } else if (payload.role === 'hotel_manager') {
-          router.push('/manager')
-        } else if (payload.role === 'staff') {
-          router.push('/staff/dashboard')
-        } else {
-          router.push('/dashboard')  // <-- FIXED: redirect to dashboard
+        if (data.user) {
+          localStorage.setItem('user', JSON.stringify(data.user))
         }
+        document.cookie = `token=${data.token}; path=/; max-age=604800`
+        window.dispatchEvent(new Event('auth-change'))
+
+        const redirectParam = searchParams.get('redirect')
+        const target = redirectParam || data.redirectTo || (activeRole === 'admin' ? '/admin' : activeRole === 'hotel_manager' ? '/manager' : '/dashboard')
+        router.push(target)
       } else {
-        setError(data.error || 'Login failed')
+        setError(data.error || data.message || 'Login failed. Please check your credentials.')
       }
     } catch (err) {
       console.error('Login error:', err)
-      setError('Network error, please try again')
+      setError('Network connection error. Please try again.')
     } finally {
       setLoading(false)
     }
@@ -77,132 +188,145 @@ export default function LoginPage() {
   const prevSlide = () => setCurrentSlide((prev) => (prev - 1 + slides.length) % slides.length)
 
   return (
-    <div className="min-h-screen w-full bg-[#07454d] flex items-center justify-center p-3 sm:p-6 md:p-8 relative overflow-hidden font-sans">
+    <div className="min-h-screen w-full bg-[#0b2427] flex items-center justify-center p-3 sm:p-6 md:p-8 relative overflow-hidden font-sans">
       {/* Background ambient wavy shapes */}
-      <div className="absolute inset-0 pointer-events-none opacity-20">
+      <div className="absolute inset-0 pointer-events-none opacity-25">
         <svg className="w-full h-full" viewBox="0 0 1440 900" fill="none" preserveAspectRatio="none">
-          <path d="M-100 400C300 200 600 700 1100 300C1600 -100 1800 500 2000 300" stroke="white" strokeWidth="2" />
-          <path d="M-100 600C400 300 700 800 1200 400C1700 0 1900 600 2100 400" stroke="white" strokeWidth="1.5" />
-          <path d="M-100 200C200 500 500 100 1000 500C1500 900 1700 200 1900 600" stroke="white" strokeWidth="1" />
+          <path d="M-100 400C300 200 600 700 1100 300C1600 -100 1800 500 2000 300" stroke="#10b981" strokeWidth="2" />
+          <path d="M-100 600C400 300 700 800 1200 400C1700 0 1900 600 2100 400" stroke="#f59e0b" strokeWidth="1.5" />
+          <path d="M-100 200C200 500 500 100 1000 500C1500 900 1700 200 1900 600" stroke="#059669" strokeWidth="1" />
         </svg>
       </div>
 
       {/* Main Container Card */}
-      <div className="w-full max-w-[1140px] bg-white rounded-[28px] md:rounded-[36px] shadow-2xl overflow-hidden p-4 sm:p-6 md:p-8 z-10 relative">
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
+      <div className="w-full max-w-[1180px] bg-white rounded-[28px] md:rounded-[36px] shadow-2xl overflow-hidden p-4 sm:p-6 md:p-8 z-10 relative">
+        
+        {/* LOGOUT TOAST NOTIFICATION */}
+        {loggedOutNotification && (
+          <div className="mb-4 bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-semibold px-4 py-2.5 rounded-2xl flex items-center justify-between animate-fade-in">
+            <div className="flex items-center gap-2">
+              <span className="material-symbols-outlined text-[18px] text-emerald-600">lock_reset</span>
+              <span>You have been logged out securely. Please select your role to sign in.</span>
+            </div>
+            <button
+              onClick={() => setLoggedOutNotification(false)}
+              className="text-emerald-600 hover:text-emerald-900 text-xs font-bold px-2 py-0.5"
+            >
+              ✕
+            </button>
+          </div>
+        )}
+
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-stretch">
           
-          {/* Left Form Section */}
+          {/* LEFT FORM SECTION */}
           <div className="lg:col-span-6 xl:col-span-6 flex flex-col justify-between px-2 sm:px-4 md:px-6 py-2">
             <div>
               {/* Brand Header */}
               <div className="flex items-center justify-between gap-4">
                 <Link href="/" className="group">
                   <span className="font-serif text-2xl sm:text-3xl text-gray-900 tracking-tight block font-normal">
-                    Travel Voyanix
+                    LuxeStay
                   </span>
-                  <span className="text-[10px] sm:text-[11px] text-gray-500 font-sans tracking-[0.2em] uppercase block -mt-1 font-medium">
-                    Explore More. Experience Life.
+                  <span className="text-[10px] sm:text-[11px] text-emerald-700 font-sans tracking-[0.25em] uppercase block -mt-1 font-bold">
+                    Luxury Hospitality Portal
                   </span>
                 </Link>
 
                 {/* Top Switcher */}
-                <div className="flex items-center gap-1.5 bg-gray-50 p-1 rounded-full border border-gray-200">
+                <div className="flex items-center gap-1.5 bg-gray-100 p-1 rounded-full border border-gray-200">
+                  <span className="px-5 py-2 rounded-full text-xs font-bold bg-slate-900 text-white shadow-sm">
+                    Log In
+                  </span>
                   <Link
-                    href="/signup"
-                    className="px-5 py-2 rounded-full text-xs font-semibold text-gray-700 hover:text-gray-900 transition-all"
+                    href={`/signup?role=${activeRole}`}
+                    className="px-5 py-2 rounded-full text-xs font-semibold text-gray-600 hover:text-gray-900 transition-all"
                   >
                     Sign Up
                   </Link>
-                  <span className="px-5 py-2 rounded-full text-xs font-semibold bg-black text-white shadow-sm">
-                    Log In
-                  </span>
                 </div>
               </div>
 
-              {/* Title & Subtitle */}
-              <div className="mt-8 sm:mt-10">
-                <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-gray-900">
-                  Begin Your Adventure
-                </h1>
-                <p className="mt-1.5 text-xs sm:text-sm text-gray-500 font-medium">
-                  Log In with Open account
+              {/* Title & Role Tabs */}
+              <div className="mt-6 sm:mt-8">
+                <div className="flex items-center justify-between">
+                  <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-gray-900">
+                    Welcome Back
+                  </h1>
+                  <span className="text-[11px] font-bold uppercase tracking-wider px-3 py-1 bg-emerald-100 text-emerald-800 rounded-full">
+                    {currentRoleConfig.badge}
+                  </span>
+                </div>
+                <p className="mt-1 text-xs text-gray-500 font-medium">
+                  {currentRoleConfig.description}
                 </p>
               </div>
 
-              {/* Social Login Buttons */}
-              <div className="mt-6 grid grid-cols-3 gap-3">
-                <button
-                  type="button"
-                  className="flex items-center justify-center py-3 px-4 rounded-xl border border-cyan-100 bg-white hover:border-cyan-300 hover:bg-cyan-50/40 transition-all shadow-xs group cursor-pointer"
-                  title="Sign in with Apple"
-                >
-                  <svg className="w-5 h-5 text-gray-900 fill-current" viewBox="0 0 24 24">
-                    <path d="M18.71 19.5c-.83 1.24-1.71 2.45-3.05 2.47-1.34.03-1.77-.79-3.29-.79-1.53 0-2 .77-3.27.82-1.31.05-2.3-1.32-3.14-2.53C4.25 17 2.94 12.45 4.7 9.39c.87-1.52 2.43-2.48 4.12-2.51 1.28-.02 2.5.87 3.29.87.78 0 2.26-1.07 3.81-.91.65.03 2.47.26 3.64 1.98-.09.06-2.17 1.28-2.15 3.81.03 3.02 2.65 4.03 2.68 4.04-.03.07-.42 1.44-1.38 2.83M15.97 6.85c.67-.82 1.12-1.96.99-3.1-.96.04-2.13.64-2.82 1.44-.61.71-1.15 1.87-1.01 2.99 1.08.08 2.17-.51 2.84-1.33z"/>
-                  </svg>
-                </button>
-
-                <button
-                  type="button"
-                  className="flex items-center justify-center py-3 px-4 rounded-xl border border-cyan-100 bg-white hover:border-cyan-300 hover:bg-cyan-50/40 transition-all shadow-xs group cursor-pointer"
-                  title="Sign in with Google"
-                >
-                  <svg className="w-5 h-5" viewBox="0 0 24 24">
-                    <path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"/>
-                    <path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"/>
-                    <path fill="#FBBC05" d="M5.84 14.1c-.22-.66-.35-1.36-.35-2.1s.13-1.44.35-2.1V7.06H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.94l2.85-2.22.81-.62z"/>
-                    <path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.06l3.66 2.84c.87-2.6 3.3-4.52 6.16-4.52z"/>
-                  </svg>
-                </button>
-
-                <button
-                  type="button"
-                  className="flex items-center justify-center py-3 px-4 rounded-xl border border-cyan-100 bg-white hover:border-cyan-300 hover:bg-cyan-50/40 transition-all shadow-xs group cursor-pointer"
-                  title="Sign in with X"
-                >
-                  <svg className="w-4 h-4 text-gray-900 fill-current" viewBox="0 0 24 24">
-                    <path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z"/>
-                  </svg>
-                </button>
-              </div>
-
-              {/* Divider */}
-              <div className="mt-5 flex items-center gap-3">
-                <div className="flex-1 h-px bg-cyan-100/80" />
-                <span className="text-xs text-gray-400 font-medium lowercase">or</span>
-                <div className="flex-1 h-px bg-cyan-100/80" />
+              {/* ROLE SELECTION TABS */}
+              <div className="mt-5 bg-slate-100 p-1.5 rounded-2xl border border-slate-200 grid grid-cols-2 sm:grid-cols-4 gap-1">
+                {ROLES.map((role) => {
+                  const isSelected = activeRole === role.id
+                  return (
+                    <button
+                      key={role.id}
+                      type="button"
+                      onClick={() => {
+                        setActiveRole(role.id)
+                        setError('')
+                      }}
+                      className={`flex flex-col sm:flex-row items-center justify-center gap-1.5 py-2.5 px-2 rounded-xl text-xs font-bold transition-all duration-200 cursor-pointer ${
+                        isSelected
+                          ? 'bg-white text-slate-900 shadow-sm border border-slate-200/80 scale-[1.02]'
+                          : 'text-slate-500 hover:text-slate-900 hover:bg-white/50'
+                      }`}
+                    >
+                      <span className={`material-symbols-outlined text-[18px] ${isSelected ? 'text-emerald-600' : 'text-slate-400'}`}>
+                        {role.icon}
+                      </span>
+                      <span className="truncate">{role.shortLabel}</span>
+                    </button>
+                  )
+                })}
               </div>
 
               {/* Form */}
               <form onSubmit={handleSubmit} className="mt-5 space-y-4">
                 {error && (
-                  <div className="p-3.5 bg-red-50 text-red-600 text-xs sm:text-sm rounded-xl border border-red-100 flex items-center gap-2">
-                    <svg className="w-4 h-4 text-red-500 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/>
-                    </svg>
+                  <div className="p-3.5 bg-rose-50 text-rose-700 text-xs rounded-xl border border-rose-200 flex items-center gap-2 font-medium">
+                    <span className="material-symbols-outlined text-[18px] text-rose-600 shrink-0">error</span>
                     <span>{error}</span>
                   </div>
                 )}
 
                 {/* Email Input */}
                 <div className="relative group">
-                  <label className="block text-[11px] font-semibold uppercase tracking-wider text-gray-500 mb-1 pl-1">
-                    Email
+                  <label className="block text-[11px] font-bold uppercase tracking-wider text-gray-600 mb-1 pl-1">
+                    {activeRole === 'admin' ? 'Administrator Email' : activeRole === 'hotel_manager' ? 'Manager Email' : 'Guest Email'}
                   </label>
                   <input
                     type="email"
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
                     required
-                    placeholder="elitrekker@gmail.com"
-                    className="w-full px-4 py-3 bg-white border border-cyan-200 focus:border-cyan-500 focus:ring-2 focus:ring-cyan-100/80 rounded-xl outline-none text-sm text-gray-900 font-medium placeholder:text-gray-300 transition-all"
+                    placeholder={currentRoleConfig.defaultPlaceholder}
+                    className="w-full px-4 py-3 bg-slate-50 border border-gray-300 focus:border-emerald-500 focus:bg-white focus:ring-2 focus:ring-emerald-100 rounded-xl outline-none text-sm text-gray-900 font-medium placeholder:text-gray-400 transition-all"
                   />
                 </div>
 
                 {/* Password Input */}
                 <div className="relative group">
-                  <label className="block text-[11px] font-semibold uppercase tracking-wider text-gray-500 mb-1 pl-1">
-                    Password
-                  </label>
+                  <div className="flex items-center justify-between mb-1 pl-1">
+                    <label className="block text-[11px] font-bold uppercase tracking-wider text-gray-600">
+                      Password
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() => handleQuickFill(currentRoleConfig)}
+                      className="text-[10px] text-emerald-700 hover:text-emerald-900 font-bold underline"
+                    >
+                      Fill Demo Credentials
+                    </button>
+                  </div>
                   <div className="relative">
                     <input
                       type={showPassword ? 'text' : 'password'}
@@ -210,165 +334,157 @@ export default function LoginPage() {
                       onChange={(e) => setPassword(e.target.value)}
                       required
                       placeholder="••••••••"
-                      className="w-full px-4 py-3 bg-white border border-cyan-200 focus:border-cyan-500 focus:ring-2 focus:ring-cyan-100/80 rounded-xl outline-none text-sm text-gray-900 font-medium placeholder:text-gray-300 transition-all pr-10"
+                      className="w-full px-4 py-3 bg-slate-50 border border-gray-300 focus:border-emerald-500 focus:bg-white focus:ring-2 focus:ring-emerald-100 rounded-xl outline-none text-sm text-gray-900 font-medium placeholder:text-gray-400 transition-all pr-10"
                     />
                     <button
                       type="button"
                       onClick={() => setShowPassword(!showPassword)}
                       className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600 transition-colors p-1"
                     >
-                      {showPassword ? (
-                        <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M13.875 18.825A10.05 10.05 0 0112 19c-7 0-11-8-11-8a18.45 18.45 0 015.06-5.94M9.9 4.24A9.12 9.12 0 0112 4c7 0 11 8 11 8a18.5 18.5 0 01-2.16 3.19m-6.72-1.07a3 3 0 11-4.24-4.24M1 1l22 22"/>
-                        </svg>
-                      ) : (
-                        <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
-                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z" />
-                        </svg>
-                      )}
+                      <span className="material-symbols-outlined text-[18px]">
+                        {showPassword ? 'visibility_off' : 'visibility'}
+                      </span>
                     </button>
                   </div>
                 </div>
 
-                {/* Checkbox & Forgot Password */}
+                {/* Checkbox & Forgot */}
                 <div className="flex items-center justify-between pt-1">
                   <label className="flex items-center gap-2 cursor-pointer group">
                     <input
                       type="checkbox"
                       checked={rememberMe}
                       onChange={(e) => setRememberMe(e.target.checked)}
-                      className="w-4 h-4 rounded text-black focus:ring-black accent-black cursor-pointer"
+                      className="w-4 h-4 rounded text-emerald-600 focus:ring-emerald-500 accent-emerald-600 cursor-pointer"
                     />
                     <span className="text-xs font-medium text-gray-600 group-hover:text-gray-900 transition-colors">
-                      Remember me
+                      Remember this device
                     </span>
                   </label>
 
-                  <Link href="#" className="text-xs font-semibold text-gray-700 hover:text-black transition-colors">
-                    Forgot password?
-                  </Link>
+                  {activeRole === 'hotel_manager' && (
+                    <Link
+                      href="/auth/register-hotel"
+                      className="text-xs font-bold text-emerald-700 hover:text-emerald-900"
+                    >
+                      Register New Hotel ➔
+                    </Link>
+                  )}
                 </div>
 
                 {/* Submit Button */}
                 <button
                   type="submit"
                   disabled={loading}
-                  className="w-full py-3.5 bg-black hover:bg-gray-800 text-white rounded-xl text-sm font-semibold transition-all shadow-md hover:shadow-lg disabled:opacity-50 cursor-pointer flex items-center justify-center gap-2 mt-4"
+                  className="w-full py-3.5 px-4 bg-slate-900 hover:bg-slate-800 text-white font-bold rounded-xl text-xs uppercase tracking-wider transition-all duration-200 shadow-md hover:shadow-lg disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2 cursor-pointer mt-2"
                 >
                   {loading ? (
                     <>
-                      <div className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" />
-                      <span>Signing in...</span>
+                      <div className="w-4 h-4 border-2 border-white/40 border-t-white rounded-full animate-spin" />
+                      <span>Authenticating...</span>
                     </>
                   ) : (
-                    <span>Let's Start</span>
+                    <>
+                      <span>Sign In as {currentRoleConfig.shortLabel}</span>
+                      <span className="material-symbols-outlined text-[18px]">arrow_forward</span>
+                    </>
                   )}
                 </button>
               </form>
-            </div>
 
-            {/* Bottom Create Account CTA */}
-            <div className="mt-8 pt-4 border-t border-gray-100 text-center text-xs text-gray-500 font-medium">
-              Don't have an account?{' '}
-              <Link href="/signup" className="font-bold text-gray-900 hover:underline">
-                Create one now
-              </Link>
+              {/* Bottom Registration CTA */}
+              <div className="mt-6 pt-4 border-t border-gray-100 flex items-center justify-between text-xs text-gray-500">
+                <span>Don't have an account?</span>
+                <Link
+                  href={
+                    activeRole === 'hotel_manager'
+                      ? '/auth/register-hotel'
+                      : `/signup?role=${activeRole}`
+                  }
+                  className="font-bold text-emerald-700 hover:text-emerald-900 transition-colors"
+                >
+                  {activeRole === 'hotel_manager' ? 'Register Hotel & Manager Account' : `Create ${currentRoleConfig.shortLabel} Account`}
+                </Link>
+              </div>
             </div>
           </div>
 
-          {/* Right Hero Showcase Panel */}
-          <div className="lg:col-span-6 xl:col-span-6 min-h-[480px] lg:min-h-[580px] relative rounded-[24px] md:rounded-[30px] overflow-hidden flex flex-col justify-between p-6 md:p-8 select-none group shadow-inner">
-            {/* Background Image Carousel */}
+          {/* RIGHT EDITORIAL HERO BANNER */}
+          <div className="lg:col-span-6 xl:col-span-6 relative hidden lg:block rounded-[24px] overflow-hidden min-h-[580px] bg-slate-950">
             <Image
               src={slides[currentSlide].image}
-              alt="Hero Travel Destination"
+              alt="LuxeStay Hospitality"
               fill
-              className="object-cover object-center transition-all duration-700 scale-100 group-hover:scale-105"
               priority
+              className="object-cover transition-all duration-700 filter brightness-90"
             />
+            <div className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/30 to-black/20" />
 
-            {/* Overlay Gradient for readability */}
-            <div className="absolute inset-0 bg-gradient-to-t from-black/70 via-black/20 to-black/30 z-[1]" />
-
-            {/* Decorative Top-Left Wave/Notch shape matching container background */}
-            <div className="absolute top-0 left-0 z-[2] pointer-events-none text-white hidden sm:block">
-              <svg width="64" height="64" viewBox="0 0 64 64" fill="none">
-                <path d="M0 0H64C36 0 0 36 0 64V0Z" fill="white" />
-              </svg>
+            {/* Slide Navigation Dots */}
+            <div className="absolute top-6 right-6 flex items-center gap-2 z-20">
+              {slides.map((_, idx) => (
+                <button
+                  key={idx}
+                  onClick={() => setCurrentSlide(idx)}
+                  className={`h-2 rounded-full transition-all duration-300 ${
+                    currentSlide === idx ? 'w-8 bg-white' : 'w-2 bg-white/40 hover:bg-white/70'
+                  }`}
+                />
+              ))}
             </div>
 
-            {/* Top Right Floating Glassmorphism Card */}
-            <div className="relative z-10 self-end max-w-[270px] bg-white/85 backdrop-blur-md text-gray-900 rounded-2xl p-4 shadow-xl border border-white/60 transition-all duration-300 hover:scale-[1.02]">
-              <div className="flex items-start justify-between gap-2">
-                <h3 className="font-bold text-sm leading-snug text-gray-900">
-                  {slides[currentSlide].badgeTitle}
-                </h3>
-                <div className="w-7 h-7 rounded-full bg-red-50 flex items-center justify-center shrink-0 shadow-xs">
-                  <svg className="w-4 h-4 text-red-500 fill-current" viewBox="0 0 24 24">
-                    <path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/>
-                  </svg>
-                </div>
+            {/* Content overlay */}
+            <div className="absolute bottom-8 left-8 right-8 z-20 space-y-4 text-white">
+              <div className="inline-flex items-center gap-2 bg-white/20 backdrop-blur-md px-3.5 py-1.5 rounded-full text-[11px] font-bold tracking-wider uppercase border border-white/20">
+                <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
+                {slides[currentSlide].badgeTitle}
               </div>
-              <p className="mt-1.5 text-[11px] text-gray-600 leading-relaxed font-medium">
+
+              <h2 className="text-3xl font-serif leading-tight font-normal text-white">
+                {slides[currentSlide].headline}
+              </h2>
+
+              <p className="text-xs text-white/80 font-light leading-relaxed max-w-md">
                 {slides[currentSlide].badgeDesc}
               </p>
-              <div className="mt-2.5 flex justify-end">
-                <button
-                  type="button"
-                  onClick={nextSlide}
-                  className="w-6 h-6 rounded-full bg-gray-900 text-white flex items-center justify-center hover:bg-black transition-all cursor-pointer"
-                >
-                  <svg className="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.5" d="M9 5l7 7-7 7"/>
-                  </svg>
-                </button>
-              </div>
-            </div>
 
-            {/* Bottom Controls & Content */}
-            <div className="relative z-10 mt-auto flex flex-col md:flex-row md:items-end justify-between gap-4 pt-12">
-              {/* Carousel Arrows */}
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={prevSlide}
-                  className="w-10 h-10 rounded-full bg-white/20 hover:bg-white/40 backdrop-blur-md border border-white/40 text-white flex items-center justify-center transition-all cursor-pointer hover:scale-105 active:scale-95"
-                  title="Previous slide"
-                >
-                  <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.5" d="M15 19l-7-7 7-7"/>
-                  </svg>
-                </button>
-                <button
-                  type="button"
-                  onClick={nextSlide}
-                  className="w-10 h-10 rounded-full bg-white/20 hover:bg-white/40 backdrop-blur-md border border-white/40 text-white flex items-center justify-center transition-all cursor-pointer hover:scale-105 active:scale-95"
-                  title="Next slide"
-                >
-                  <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.5" d="M9 5l7 7-7 7"/>
-                  </svg>
-                </button>
-              </div>
-
-              {/* Text overlay & CTA pill */}
-              <div className="text-left max-w-sm">
-                <h2 className="text-xl sm:text-2xl font-extrabold text-white leading-tight drop-shadow-md">
-                  {slides[currentSlide].headline}
-                </h2>
-                <div className="mt-2.5">
-                  <span className="inline-block bg-white/90 hover:bg-white text-gray-900 font-semibold px-4 py-1.5 rounded-full text-xs backdrop-blur-md shadow-sm transition-all cursor-pointer">
-                    {slides[currentSlide].cta}
-                  </span>
+              <div className="pt-2 flex items-center justify-between">
+                <div className="flex items-center gap-2">
+                  <button
+                    onClick={prevSlide}
+                    className="w-9 h-9 rounded-full bg-white/20 hover:bg-white/30 backdrop-blur-md flex items-center justify-center text-white transition-all"
+                  >
+                    ‹
+                  </button>
+                  <button
+                    onClick={nextSlide}
+                    className="w-9 h-9 rounded-full bg-white/20 hover:bg-white/30 backdrop-blur-md flex items-center justify-center text-white transition-all"
+                  >
+                    ›
+                  </button>
                 </div>
+                <span className="text-[11px] text-white/50 font-medium tracking-widest uppercase">
+                  LuxeStay Pakistan
+                </span>
               </div>
             </div>
-
           </div>
 
         </div>
       </div>
+
+      {/* FOOTER */}
+      <div className="absolute bottom-3 text-center w-full text-[11px] text-emerald-200/50 font-light pointer-events-none">
+        © 2026 LuxeStay Hospitality • Verified Multi-Role Security
+      </div>
     </div>
+  )
+}
+
+export default function LoginPage() {
+  return (
+    <Suspense fallback={<div className="min-h-screen w-full bg-[#0b2427] flex items-center justify-center text-emerald-200">Loading sanctuary access...</div>}>
+      <LoginForm />
+    </Suspense>
   )
 }
