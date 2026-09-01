@@ -5,7 +5,7 @@ export const ADMIN_EMAIL = 'amirayub011@gmail.com'
 
 export interface SystemNotification {
   id: string
-  type: 'verification_code' | 'hotel_registration' | 'hotel_approved' | 'hotel_rejected' | 'login_alert'
+  type: 'verification_code' | 'hotel_registration' | 'hotel_approved' | 'hotel_rejected' | 'login_alert' | 'receptionist_approved'
   recipient: string
   title: string
   description: string
@@ -675,4 +675,277 @@ export async function sendLoginSecurityNotification({
     }
   }
 }
+
+export async function sendBookingConfirmationEmail(data: {
+  bookingId: number
+  guestEmail: string
+  guestName: string
+  hotelName: string
+  hotelCity?: string
+  hotelAddress?: string
+  roomNumber: string
+  roomTypeName: string
+  checkIn: string
+  checkOut: string
+  totalAmount: number
+  paymentStatus: string
+  requestedDiscount?: number
+}) {
+  const title = `Reservation Confirmed - Room #${data.roomNumber} at ${data.hotelName}`
+  const description = `Your reservation #${data.bookingId} for Room #${data.roomNumber} (${data.roomTypeName}) at ${data.hotelName} has been confirmed! Check-in: ${data.checkIn}, Check-out: ${data.checkOut}. Total: PKR ${data.totalAmount.toLocaleString()}`
+
+  recordNotification({
+    type: 'login_alert',
+    recipient: data.guestEmail,
+    title,
+    description,
+    data,
+  })
+
+  console.log(`✉️ [AUTOMATIC RESERVATION EMAIL DISPATCHED] To: ${data.guestEmail} | Booking #${data.bookingId} | ${data.hotelName} Room #${data.roomNumber}`)
+
+  if (process.env.SMTP_HOST && process.env.SMTP_USER && process.env.SMTP_PASS) {
+    try {
+      const nodemailer = require('nodemailer')
+      const transporter = nodemailer.createTransport({
+        host: process.env.SMTP_HOST,
+        port: Number(process.env.SMTP_PORT) || 587,
+        secure: process.env.SMTP_SECURE === 'true',
+        auth: {
+          user: process.env.SMTP_USER,
+          pass: process.env.SMTP_PASS,
+        },
+      })
+
+      await transporter.sendMail({
+        from: `"LuxeStay Reservations" <${process.env.SMTP_FROM || process.env.SMTP_USER}>`,
+        to: data.guestEmail,
+        subject: `🏨 Reservation Confirmed! Room #${data.roomNumber} - ${data.hotelName}`,
+        html: `
+          <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; background: #0f172a; color: #f8fafc; padding: 30px; border-radius: 20px;">
+            <div style="text-align: center; border-bottom: 1px solid #1e293b; padding-bottom: 20px; margin-bottom: 20px;">
+              <h1 style="color: #10b981; margin: 0; font-size: 24px;">LuxeStay Luxury Hospitality</h1>
+              <p style="color: #94a3b8; font-size: 13px; margin-top: 5px;">Automatic Room Reservation Confirmation</p>
+            </div>
+            
+            <div style="background: #1e293b; border-radius: 16px; padding: 20px; margin-bottom: 20px;">
+              <h2 style="color: #ffffff; font-size: 18px; margin-top: 0;">Reservation #${data.bookingId} Confirmed!</h2>
+              <p style="color: #cbd5e1; font-size: 14px;">Dear <strong>${data.guestName}</strong>, your suite reservation details are provided below:</p>
+              
+              <table style="width: 100%; border-collapse: collapse; font-size: 13px; margin-top: 15px;">
+                <tr>
+                  <td style="padding: 8px 0; color: #94a3b8;">Hotel Property:</td>
+                  <td style="padding: 8px 0; color: #ffffff; font-weight: bold;">${data.hotelName} (${data.hotelCity || 'Pakistan'})</td>
+                </tr>
+                <tr>
+                  <td style="padding: 8px 0; color: #94a3b8;">Address:</td>
+                  <td style="padding: 8px 0; color: #ffffff;">${data.hotelAddress || 'City Center'}</td>
+                </tr>
+                <tr>
+                  <td style="padding: 8px 0; color: #94a3b8;">Reserved Unit:</td>
+                  <td style="padding: 8px 0; color: #10b981; font-weight: bold;">Room #${data.roomNumber} (${data.roomTypeName})</td>
+                </tr>
+                <tr>
+                  <td style="padding: 8px 0; color: #94a3b8;">Check-In Date:</td>
+                  <td style="padding: 8px 0; color: #ffffff;">${data.checkIn}</td>
+                </tr>
+                <tr>
+                  <td style="padding: 8px 0; color: #94a3b8;">Check-Out Date:</td>
+                  <td style="padding: 8px 0; color: #ffffff;">${data.checkOut}</td>
+                </tr>
+                <tr>
+                  <td style="padding: 8px 0; color: #94a3b8;">Total Stay Amount:</td>
+                  <td style="padding: 8px 0; color: #10b981; font-size: 16px; font-weight: bold;">PKR ${data.totalAmount.toLocaleString()}</td>
+                </tr>
+                <tr>
+                  <td style="padding: 8px 0; color: #94a3b8;">Payment Status:</td>
+                  <td style="padding: 8px 0; color: #ffffff; font-weight: bold;">${data.paymentStatus.toUpperCase()}</td>
+                </tr>
+                ${data.requestedDiscount ? `
+                <tr>
+                  <td style="padding: 8px 0; color: #fbbf24;">Special Discount Request:</td>
+                  <td style="padding: 8px 0; color: #fbbf24; font-weight: bold;">${data.requestedDiscount}% OFF (Pending Manager Approval)</td>
+                </tr>
+                ` : ''}
+              </table>
+            </div>
+
+            <div style="text-align: center; color: #64748b; font-size: 12px;">
+              <p>Thank you for choosing LuxeStay. Have a wonderful stay!</p>
+            </div>
+          </div>
+        `,
+      })
+    } catch (e) {
+      console.error('SMTP Email dispatch error:', e)
+    }
+  }
+}
+
+/**
+ * Notifies the receptionist when their account is approved by the Hotel Manager.
+ */
+export async function sendReceptionistApprovalNotification(
+  receptionistEmail: string,
+  hotelName: string,
+  receptionistName?: string
+) {
+  const baseUrl = process.env.NEXT_PUBLIC_APP_URL || 'http://localhost:3000'
+  const loginUrl = `${baseUrl}/login`
+
+  recordNotification({
+    type: 'receptionist_approved',
+    recipient: receptionistEmail,
+    title: `Receptionist Application Approved: ${hotelName}`,
+    description: `Your receptionist application for "${hotelName}" has been approved by the Hotel Manager. You can now log into your Front Desk console.`,
+    data: { hotelName, receptionistName, loginUrl },
+  })
+
+  console.log(`
+╔══════════════════════════════════════════════════════════════════════════════╗
+║               🎉 RECEPTIONIST APPLICATION APPROVED BY MANAGER                ║
+╠══════════════════════════════════════════════════════════════════════════════╣
+║ Recipient: ${receptionistEmail.padEnd(65)} ║
+║ Hotel:     ${hotelName.padEnd(65)} ║
+║ Status:    Approved & Active Front Desk Staff                                ║
+╚══════════════════════════════════════════════════════════════════════════════╝
+  `)
+
+  if (process.env.SMTP_HOST && process.env.SMTP_USER && process.env.SMTP_PASS) {
+    try {
+      const nodemailer = require('nodemailer')
+      const transporter = nodemailer.createTransport({
+        host: process.env.SMTP_HOST,
+        port: Number(process.env.SMTP_PORT) || 587,
+        secure: process.env.SMTP_SECURE === 'true',
+        auth: { user: process.env.SMTP_USER, pass: process.env.SMTP_PASS },
+      })
+
+      await transporter.sendMail({
+        from: `"LuxeStay Platform" <${process.env.SMTP_FROM || process.env.SMTP_USER}>`,
+        to: receptionistEmail,
+        subject: `🎉 Congratulations! Your Receptionist Application for "${hotelName}" Has Been Approved!`,
+        html: `
+          <div style="font-family: Arial, sans-serif; background-color: #f8fafc; padding: 40px 20px; color: #1e293b;">
+            <div style="max-width: 540px; margin: 0 auto; background: #ffffff; border-radius: 16px; padding: 32px; box-shadow: 0 4px 12px rgba(0,0,0,0.05); border: 1px solid #e2e8f0;">
+              <h2 style="color: #059669; margin-top: 0;">Welcome to the Team, ${receptionistName || 'Staff Member'}!</h2>
+              <p style="font-size: 15px; line-height: 1.6; color: #334155;">
+                We are excited to let you know that your receptionist application for <strong>${hotelName}</strong> has been officially approved by your Hotel Manager.
+              </p>
+              <div style="text-align: center; margin: 30px 0;">
+                <a href="${loginUrl}" style="display: inline-block; background: #059669; color: #ffffff; font-weight: bold; padding: 14px 28px; text-decoration: none; border-radius: 12px; font-size: 14px;">
+                  Access Front Desk Console →
+                </a>
+              </div>
+              <p style="font-size: 13px; color: #64748b;">
+                You can now log in using your registered email address (${receptionistEmail}) to manage guest check-ins, floor room assignments, and reservations.
+              </p>
+            </div>
+          </div>
+        `,
+      })
+    } catch (e) {
+      console.error('SMTP error sending receptionist approval email:', e)
+    }
+  }
+}
+
+/**
+ * Sends welcome & account creation email to a newly created receptionist.
+ */
+export async function sendReceptionistWelcomeEmail(params: {
+  receptionistEmail: string
+  receptionistName: string
+  hotelName: string
+  managerName?: string
+  password?: string
+}) {
+  const { receptionistEmail, receptionistName, hotelName, managerName, password } = params
+  const baseUrl = process.env.NEXT_PUBLIC_APP_URL || 'http://localhost:3000'
+  const loginUrl = `${baseUrl}/login`
+
+  const hasPassword = Boolean(password && password.trim())
+
+  recordNotification({
+    type: 'receptionist_created' as any,
+    recipient: receptionistEmail,
+    title: `Receptionist Account Created: ${hotelName}`,
+    description: `Your receptionist staff account for "${hotelName}" has been created. Password assigned: ${hasPassword ? 'Temporary password set' : 'Set your own'}`,
+    data: { hotelName, receptionistName, loginUrl, hasPassword },
+  })
+
+  console.log(`
+╔══════════════════════════════════════════════════════════════════════════════╗
+║               🎉 RECEPTIONIST STAFF ACCOUNT CREATED                          ║
+╠══════════════════════════════════════════════════════════════════════════════╣
+║ Recipient: ${receptionistEmail.padEnd(65)} ║
+║ Hotel:     ${hotelName.padEnd(65)} ║
+║ Password:  ${(hasPassword && password ? password : 'No password set by manager (Set your own)').padEnd(65)} ║
+╚══════════════════════════════════════════════════════════════════════════════╝
+  `)
+
+  if (process.env.SMTP_HOST && process.env.SMTP_USER && process.env.SMTP_PASS) {
+    try {
+      const nodemailer = require('nodemailer')
+      const transporter = nodemailer.createTransport({
+        host: process.env.SMTP_HOST,
+        port: Number(process.env.SMTP_PORT) || 587,
+        secure: process.env.SMTP_SECURE === 'true',
+        auth: { user: process.env.SMTP_USER, pass: process.env.SMTP_PASS },
+      })
+
+      const passwordSection = hasPassword
+        ? `
+          <div style="background-color: #f1f5f9; padding: 16px; border-radius: 12px; border: 1px solid #cbd5e1; margin: 20px 0;">
+            <p style="margin: 0 0 6px 0; font-size: 12px; font-weight: bold; color: #475569; text-transform: uppercase; letter-spacing: 0.5px;">Your Login Password:</p>
+            <p style="margin: 0; font-size: 20px; font-weight: bold; font-family: monospace; color: #0f172a;">${password}</p>
+          </div>
+          <p style="font-size: 13px; color: #64748b; line-height: 1.5;">
+            🔒 <em>You can log in with this password immediately. If you wish to change your password, you can update or customize it anytime from your profile settings after logging in.</em>
+          </p>
+        `
+        : `
+          <div style="background-color: #fef3c7; padding: 16px; border-radius: 12px; border: 1px solid #fcd34d; margin: 20px 0;">
+            <p style="margin: 0; font-size: 14px; font-weight: bold; color: #92400e;">
+              🔑 Password Setup Required:
+            </p>
+            <p style="margin: 6px 0 0 0; font-size: 13px; color: #78350f; line-height: 1.5;">
+              No temporary password was set by your manager. Please log in or use the password setup link below to create your own password.
+            </p>
+          </div>
+        `
+
+      await transporter.sendMail({
+        from: `"LuxeStay Staff Portal" <${process.env.SMTP_FROM || process.env.SMTP_USER}>`,
+        to: receptionistEmail,
+        subject: `🛎️ Your Receptionist Account Has Been Created at "${hotelName}"`,
+        html: `
+          <div style="font-family: Arial, sans-serif; background-color: #f8fafc; padding: 40px 20px; color: #1e293b;">
+            <div style="max-width: 540px; margin: 0 auto; background: #ffffff; border-radius: 16px; padding: 32px; box-shadow: 0 4px 12px rgba(0,0,0,0.05); border: 1px solid #e2e8f0;">
+              <h2 style="color: #0f172a; margin-top: 0;">Welcome to ${hotelName}, ${receptionistName}!</h2>
+              <p style="font-size: 14px; line-height: 1.6; color: #334155;">
+                Your front desk receptionist staff account for <strong>${hotelName}</strong> has been successfully created${managerName ? ` by ${managerName}` : ''}.
+              </p>
+
+              <div style="background: #f8fafc; padding: 12px 16px; border-radius: 10px; font-size: 13px; border-left: 4px solid #0284c7; margin: 16px 0;">
+                <p style="margin: 0; font-weight: bold;">Login Email: <span style="color: #0284c7;">${receptionistEmail}</span></p>
+              </div>
+
+              ${passwordSection}
+
+              <div style="text-align: center; margin: 28px 0;">
+                <a href="${loginUrl}" style="display: inline-block; background: #0284c7; color: #ffffff; font-weight: bold; padding: 14px 28px; text-decoration: none; border-radius: 12px; font-size: 14px;">
+                  Log into Front Desk Console →
+                </a>
+              </div>
+            </div>
+          </div>
+        `,
+      })
+    } catch (e) {
+      console.error('SMTP error sending receptionist welcome email:', e)
+    }
+  }
+}
+
 

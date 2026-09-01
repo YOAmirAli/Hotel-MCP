@@ -10,6 +10,8 @@ export default function ReceptionistLayout({ children }: { children: React.React
   const pathname = usePathname()
   const [loading, setLoading] = useState(true)
   const [user, setUser] = useState<any>(null)
+  const [is2FAEnabled, setIs2FAEnabled] = useState(true)
+  const [toggling2FA, setToggling2FA] = useState(false)
 
   useEffect(() => {
     const token = localStorage.getItem('token')
@@ -32,23 +34,12 @@ export default function ReceptionistLayout({ children }: { children: React.React
     }
   }, [router])
 
-  if (loading) {
-    return (
-      <div className="min-h-screen bg-slate-50 flex items-center justify-center text-slate-800">
-        <div className="text-center space-y-3">
-          <div className="w-10 h-10 border-4 border-emerald-600 border-t-transparent rounded-full animate-spin mx-auto" />
-          <p className="text-slate-500 text-xs font-semibold uppercase tracking-wider">Loading Front Desk Console...</p>
-        </div>
-      </div>
-    )
-  }
-
-  const [is2FAEnabled, setIs2FAEnabled] = useState(true)
-  const [toggling2FA, setToggling2FA] = useState(false)
-
   useEffect(() => {
+    const token = localStorage.getItem('token')
+    if (!token) return
+
     fetch('/api/auth/two-factor', {
-      headers: { Authorization: `Bearer ${localStorage.getItem('token')}` }
+      headers: { Authorization: `Bearer ${token}` }
     })
       .then((res) => res.json())
       .then((data) => {
@@ -80,6 +71,17 @@ export default function ReceptionistLayout({ children }: { children: React.React
     } finally {
       setToggling2FA(false)
     }
+  }
+
+  if (loading) {
+    return (
+      <div className="min-h-screen bg-slate-50 flex items-center justify-center text-slate-800">
+        <div className="text-center space-y-3">
+          <div className="w-10 h-10 border-4 border-emerald-600 border-t-transparent rounded-full animate-spin mx-auto" />
+          <p className="text-slate-500 text-xs font-semibold uppercase tracking-wider">Loading Front Desk Console...</p>
+        </div>
+      </div>
+    )
   }
 
   const userEmail = user?.email || 'receptionist@luxestay.com'
@@ -120,10 +122,12 @@ export default function ReceptionistLayout({ children }: { children: React.React
             <span>🔐 Login 2FA: {is2FAEnabled ? 'ENABLED' : 'DISABLED'}</span>
           </button>
 
-          <div className="hidden sm:flex items-center gap-2 px-3 py-1 bg-slate-100 rounded-xl border border-slate-200 text-xs text-slate-700 font-mono font-medium">
-            <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
-            <span>{userEmail}</span>
-          </div>
+          <Link
+            href="/profile"
+            className="px-3.5 py-1.5 bg-slate-100 hover:bg-emerald-50 text-slate-700 hover:text-emerald-800 border border-slate-300 hover:border-emerald-300 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5"
+          >
+            <span>👤 Profile Settings</span>
+          </Link>
 
           <button
             onClick={() => {

@@ -212,6 +212,33 @@ export default function HotelProfilePage() {
         </Link>
       </div>
 
+      {/* PENDING ADMIN APPROVAL BANNER */}
+      {formData.status === 'pending' && (
+        <div className="p-6 bg-gradient-to-r from-amber-50 to-orange-50 border-2 border-amber-300 rounded-[2.5rem] space-y-3 shadow-md">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="flex items-center gap-3">
+              <div className="w-11 h-11 rounded-2xl bg-amber-200 text-amber-950 flex items-center justify-center text-2xl font-bold shrink-0">
+                ⏳
+              </div>
+              <div>
+                <span className="px-3 py-0.5 rounded-full text-[10px] font-black uppercase tracking-widest bg-amber-200 text-amber-950 border border-amber-300">
+                  Pending Admin Review & Approval
+                </span>
+                <h3 className="text-lg font-extrabold text-amber-950 mt-1">
+                  Property Registration is Pending System Admin Approval
+                </h3>
+              </div>
+            </div>
+            <span className="text-xs font-bold text-amber-900 bg-white/80 px-4 py-2 rounded-xl border border-amber-200 self-start sm:self-center">
+              Status: PENDING ADMIN APPROVAL
+            </span>
+          </div>
+          <p className="text-xs text-amber-900 leading-relaxed font-medium max-w-4xl">
+            An approval request notification has been sent <strong>exclusively to the System Admin</strong>. Until approved by the Admin, your hotel remains in pending review mode. You will receive an automated confirmation email as soon as your property is approved.
+          </p>
+        </div>
+      )}
+
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
         {/* EDIT FORM */}
         <div className="lg:col-span-7 bg-white p-6 sm:p-8 rounded-[2.5rem] border border-slate-200/80 shadow-sm space-y-6">
@@ -289,10 +316,10 @@ export default function HotelProfilePage() {
 
               <div>
                 <ImageUpload
-                  label="Hotel Cover Image"
+                  label="Hotel Cover Image (Enter URL or choose image from computer/local system)"
                   folder="hotels"
-                  existingImage={formData.imageUrl}
-                  onUpload={(url) => setFormData({ ...formData, imageUrl: url })}
+                  value={formData.imageUrl}
+                  onChange={(url) => setFormData({ ...formData, imageUrl: url })}
                 />
               </div>
             </div>

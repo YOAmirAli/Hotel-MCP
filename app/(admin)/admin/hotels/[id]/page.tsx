@@ -4,6 +4,7 @@ import { useState, useEffect } from 'react'
 import { useParams, useRouter } from 'next/navigation'
 import Link from 'next/link'
 import ImageUpload from '@/components/ui/ImageUpload'
+import { standardizeHotelAddress } from '@/lib/utils/addressFormatter'
 
 interface BookingInfo {
   id: number
@@ -1589,13 +1590,23 @@ export default function HotelDetailPage() {
                 </div>
 
                 <div className="md:col-span-2">
-                  <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">Address</label>
+                  <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">Full Property Address *</label>
                   <input
                     type="text"
                     value={editHotelForm.address}
                     onChange={(e) => setEditHotelForm({ ...editHotelForm, address: e.target.value })}
+                    onBlur={() => {
+                      if (editHotelForm.address) {
+                        const formatted = standardizeHotelAddress(editHotelForm.address, editHotelForm.city, editHotelForm.country)
+                        setEditHotelForm({ ...editHotelForm, address: formatted })
+                      }
+                    }}
+                    placeholder="e.g. Plot 14, Street 5, F-7/2, Islamabad, Pakistan"
                     className="w-full px-4 py-3 bg-slate-50 border border-slate-300 rounded-2xl text-sm font-medium outline-none focus:ring-2 focus:ring-emerald-500 focus:bg-white"
                   />
+                  <p className="text-[11px] text-emerald-700 font-semibold mt-1">
+                    📍 Standard Format: <code>Plot [Number], Street [Number], Sector/Area, City, Country</code> (auto-formatted on blur)
+                  </p>
                 </div>
 
                 <div>

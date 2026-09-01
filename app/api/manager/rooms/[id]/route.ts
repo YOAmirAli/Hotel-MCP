@@ -46,13 +46,49 @@ export async function PATCH(
       return NextResponse.json({ error: 'Unauthorized to edit this room' }, { status: 403 })
     }
 
+    const newRoomTypeId = roomTypeId !== undefined ? Number(roomTypeId) : existingRoom.roomTypeId
+
+    // If room type/category is changed, update active booking total price as well!
+    if (newRoomTypeId !== existingRoom.roomTypeId) {
+      const newRoomType = await prisma.roomType.findUnique({ where: { id: newRoomTypeId } })
+
+      if (newRoomType) {
+        const activeBooking = await prisma.booking.findFirst({
+          where: {
+            roomId,
+            status: { in: ['confirmed', 'pending', 'checked_in', 'occupied'] },
+          },
+          include: { guest: true },
+        })
+
+        if (activeBooking) {
+          const checkIn = new Date(activeBooking.checkIn)
+          const checkOut = new Date(activeBooking.checkOut)
+          const nights = Math.max(1, Math.ceil((checkOut.getTime() - checkIn.getTime()) / (1000 * 3600 * 24)))
+          const baseRoomTotal = newRoomType.basePrice * nights
+
+          const prefs = activeBooking.guest?.preferences && typeof activeBooking.guest.preferences === 'object'
+            ? (activeBooking.guest.preferences as any)
+            : {}
+          const services: any[] = Array.isArray(prefs.services) ? prefs.services : []
+          const servicesTotal = services.reduce((sum, s) => sum + (Number(s.price) || 0), 0)
+          const newTotalAmount = baseRoomTotal + servicesTotal
+
+          await prisma.booking.update({
+            where: { id: activeBooking.id },
+            data: { totalAmount: newTotalAmount },
+          })
+        }
+      }
+    }
+
     // Update room
     const updatedRoom = await prisma.room.update({
       where: { id: roomId },
       data: {
         ...(roomNumber !== undefined && { roomNumber }),
         ...(floor !== undefined && { floor: Number(floor) }),
-        ...(roomTypeId !== undefined && { roomTypeId: Number(roomTypeId) }),
+        ...(roomTypeId !== undefined && { roomTypeId: newRoomTypeId }),
         ...(status !== undefined && { status }),
       },
       include: {
@@ -63,7 +99,7 @@ export async function PATCH(
     return NextResponse.json({
       success: true,
       data: updatedRoom,
-      message: 'Room updated successfully',
+      message: 'Room unit and category pricing updated successfully',
     })
   } catch (error) {
     console.error('Update room error:', error)

@@ -380,9 +380,29 @@ function DashboardContent() {
   }
 
   return (
-    <div className="min-h-screen bg-slate-900/50 pb-20">
-      <div className="max-w-7xl mx-auto px-4 md:px-10 py-8 animate-fade-in-scale">
-        
+    <div className="min-h-screen bg-slate-50 pt-24 pb-16 font-sans">
+      <div className="max-w-7xl mx-auto px-4 md:px-8 animate-fade-in-scale">
+        {/* MANAGER CONSOLE ALERT BANNER FOR LOGGED-IN MANAGERS */}
+        {userRole === 'hotel_manager' && (
+          <div className="mb-6 p-4 bg-slate-900 border border-slate-800 text-white rounded-2xl shadow-lg flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 rounded-xl bg-emerald-600 flex items-center justify-center font-bold text-lg text-white shrink-0">
+                👔
+              </div>
+              <div>
+                <h3 className="font-bold text-sm text-white">Logged in as Hotel Manager</h3>
+                <p className="text-xs text-slate-300">You are currently viewing the Guest Booking Portal. Open your Manager Portal to manage building layout, room inventory, receptionist staff, and expenses.</p>
+              </div>
+            </div>
+            <Link
+              href="/manager"
+              className="px-5 py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs uppercase tracking-wider rounded-xl shadow-md transition-all self-start sm:self-center shrink-0"
+            >
+              Open Manager Console →
+            </Link>
+          </div>
+        )}
+
         {/* TOP BAR / BREADCRUMB */}
         <div className="glass-card border-gradient-emerald relative rounded-2xl px-6 py-4 mb-8 animate-slide-up flex flex-wrap items-center justify-between gap-4">
           <div className="flex items-center gap-3 text-sm">
@@ -1006,6 +1026,37 @@ function DashboardContent() {
                             </div>
                           )
                         })}
+                    </div>
+                  </div>
+                )}
+
+                {hotelDetail.hasDining && (!hotelDetail.foodItems || hotelDetail.foodItems.length === 0) && (
+                  <div className="pt-8">
+                    <div className="glass-card rounded-3xl p-8 border border-amber-200/80 bg-amber-50/40 space-y-4">
+                      <div className="flex items-center gap-3">
+                        <div className="w-12 h-12 rounded-2xl bg-amber-500/20 text-amber-800 flex items-center justify-center font-bold text-2xl">
+                          🍽️
+                        </div>
+                        <div>
+                          <h3 className="font-serif-title text-2xl font-bold text-slate-900">In-House Dining & Executive Room Service</h3>
+                          <p className="text-xs text-slate-600">Fresh gourmet dishes, breakfast buffets, and suite refreshments are available at this luxury property.</p>
+                        </div>
+                      </div>
+                      <div className="flex flex-wrap gap-2 pt-2">
+                        {Array.isArray(hotelDetail.diningFacilities) && hotelDetail.diningFacilities.length > 0 ? (
+                          hotelDetail.diningFacilities.map((fac: any, idx: number) => (
+                            <span key={idx} className="px-3 py-1 bg-white border border-amber-300 text-amber-900 font-bold rounded-xl text-xs">
+                              ✨ {String(fac)}
+                            </span>
+                          ))
+                        ) : (
+                          <>
+                            <span className="px-3 py-1 bg-white border border-amber-300 text-amber-900 font-bold rounded-xl text-xs">✨ Executive Breakfast Buffet</span>
+                            <span className="px-3 py-1 bg-white border border-amber-300 text-amber-900 font-bold rounded-xl text-xs">✨ 24/7 Suite Room Service</span>
+                            <span className="px-3 py-1 bg-white border border-amber-300 text-amber-900 font-bold rounded-xl text-xs">✨ Gourmet Beverages & Refreshments</span>
+                          </>
+                        )}
+                      </div>
                     </div>
                   </div>
                 )}

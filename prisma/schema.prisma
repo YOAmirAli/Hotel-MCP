@@ -21,7 +21,8 @@ model User {
   isEmailVerified           Boolean   @default(false) @map("is_email_verified")
   emailVerificationOtp      String?   @map("email_verification_otp") @db.VarChar(10)
   emailVerificationExpires  DateTime? @map("email_verification_expires")
-  isTwoFactorEnabled        Boolean   @default(true) @map("is_two_factor_enabled")
+  isTwoFactorEnabled        Boolean   @default(false) @map("is_two_factor_enabled")
+  avatarUrl                 String?   @map("avatar_url") @db.Text
   createdAt                 DateTime  @default(now()) @map("created_at")
   updatedAt                 DateTime  @updatedAt @map("updated_at")
 
@@ -70,6 +71,9 @@ model Hotel {
   roomTypes       RoomType[]
   foodItems       FoodItem[]
   foodOrders      FoodOrder[]
+  expenses        Expense[]
+  feedbacks       Feedback[]
+  staffMessages   StaffMessage[]
   registration    HotelRegistration?  @relation("HotelFromRegistration", fields: [registrationId], references: [id])
   approvedByUser  User?               @relation("ApprovedHotels", fields: [approvedBy], references: [id])
 
@@ -167,7 +171,9 @@ model Guest {
   lastName    String   @map("last_name") @db.VarChar(100)
   phone       String?  @db.VarChar(20)
   preferences Json?
+  avatarUrl   String?  @map("avatar_url") @db.Text
   bookings    Booking[]
+  feedbacks   Feedback[]
   createdAt   DateTime @default(now()) @map("created_at")
   updatedAt   DateTime @updatedAt @map("updated_at")
 
@@ -246,4 +252,63 @@ model FoodOrder {
   hotel         Hotel     @relation(fields: [hotelId], references: [id], onDelete: Cascade)
 
   @@map("food_orders")
+}
+
+// Operational Property Expenses
+model Expense {
+  id            Int      @id @default(autoincrement())
+  hotelId       Int      @map("hotel_id")
+  title         String   @db.VarChar(150)
+  category      String   @db.VarChar(50) // maintenance, utilities, supplies, payroll, dining, marketing, laundry, misc
+  amount        Float
+  date          DateTime @default(now())
+  paymentMethod String   @default("cash") @map("payment_method") @db.VarChar(50)
+  notes         String?  @db.Text
+  createdBy     String?  @map("created_by") @db.VarChar(100)
+  createdAt     DateTime @default(now()) @map("created_at")
+  updatedAt     DateTime @updatedAt @map("updated_at")
+
+  hotel         Hotel    @relation(fields: [hotelId], references: [id], onDelete: Cascade)
+
+  @@map("expenses")
+}
+
+// Guest Reviews & Feedback
+model Feedback {
+  id          Int      @id @default(autoincrement())
+  hotelId     Int      @map("hotel_id")
+  guestId     Int?     @map("guest_id")
+  guestName   String   @map("guest_name") @db.VarChar(100)
+  guestEmail  String   @map("guest_email") @db.VarChar(255)
+  rating      Int      @default(5)
+  comment     String   @db.Text
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  hotel       Hotel    @relation(fields: [hotelId], references: [id], onDelete: Cascade)
+  guest       Guest?   @relation(fields: [guestId], references: [id], onDelete: SetNull)
+
+  @@map("feedbacks")
+}
+
+// Front Desk & Staff Internal Messages / Manager Queries
+model StaffMessage {
+  id          Int       @id @default(autoincrement())
+  hotelId     Int       @map("hotel_id")
+  senderId    Int?      @map("sender_id")
+  senderName  String    @map("sender_name") @db.VarChar(100)
+  senderEmail    String    @map("sender_email") @db.VarChar(255)
+  senderRole     String    @default("receptionist") @map("sender_role") @db.VarChar(50)
+  recipientEmail String?   @map("recipient_email") @db.VarChar(255)
+  category    String    @default("general") @db.VarChar(50) // maintenance, guest_query, urgent, shift_handover, discount_request, general
+  subject     String    @db.VarChar(200)
+  message     String    @db.Text
+  status      String    @default("pending") @db.VarChar(30) // pending, acknowledged, resolved
+  reply       String?   @db.Text
+  repliedAt   DateTime? @map("replied_at")
+  createdAt   DateTime  @default(now()) @map("created_at")
+  updatedAt   DateTime  @updatedAt @map("updated_at")
+
+  hotel       Hotel     @relation(fields: [hotelId], references: [id], onDelete: Cascade)
+
+  @@map("staff_messages")
 }

@@ -7,9 +7,8 @@ export async function GET(request: NextRequest) {
     const city = searchParams.get('city')
     const query = searchParams.get('query')
 
-    const where: any = {
-      status: 'approved',
-    }
+    const includeAll = searchParams.get('all') === 'true'
+    const where: any = includeAll ? {} : { status: { in: ['approved', 'pending'] } }
 
     if (city && city !== 'all') {
       where.city = { contains: city, mode: 'insensitive' }

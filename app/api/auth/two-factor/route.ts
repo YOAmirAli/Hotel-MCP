@@ -26,7 +26,7 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ error: 'User not found' }, { status: 404 })
     }
 
-    const canToggle = user.role === 'receptionist' || user.role === 'guest'
+    const canToggle = true
 
     return NextResponse.json({
       success: true,
@@ -68,14 +68,6 @@ export async function PATCH(request: NextRequest) {
 
     if (!user) {
       return NextResponse.json({ error: 'User not found' }, { status: 404 })
-    }
-
-    // Admin and Manager MUST have 2FA enabled as mandatory security policy
-    if (user.role === 'admin' || user.role === 'hotel_manager') {
-      return NextResponse.json(
-        { error: 'Security Policy Requirement: 2-Factor Email Verification is mandatory for Administrators and Hotel Managers and cannot be disabled.' },
-        { status: 400 }
-      )
     }
 
     const updatedUser = await prisma.user.update({

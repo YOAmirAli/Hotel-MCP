@@ -314,6 +314,35 @@ export async function POST(request: NextRequest) {
             ]
 
       let totalCreatedRooms = 0
+      const usedRoomNumbers = new Set<string>()
+
+      const getUniqueRoomNumber = async (baseRaw: string): Promise<string> => {
+        let base = baseRaw.trim()
+        if (base.length > 7) {
+          base = base.substring(0, 7)
+        }
+        let candidate = base
+        let counter = 1
+
+        while (usedRoomNumbers.has(candidate)) {
+          const suffix = `${counter}`
+          const maxBaseLen = 10 - suffix.length
+          candidate = `${base.substring(0, maxBaseLen)}${suffix}`
+          counter++
+        }
+
+        let dbExists = await tx.room.findUnique({ where: { roomNumber: candidate } })
+        while (dbExists) {
+          const suffix = `${counter}`
+          const maxBaseLen = 10 - suffix.length
+          candidate = `${base.substring(0, maxBaseLen)}${suffix}`
+          counter++
+          dbExists = await tx.room.findUnique({ where: { roomNumber: candidate } })
+        }
+
+        usedRoomNumbers.add(candidate)
+        return candidate
+      }
 
       for (let i = 0; i < roomTypesData.length; i++) {
         const rt = roomTypesData[i]
@@ -332,11 +361,13 @@ export async function POST(request: NextRequest) {
         if (rt.rooms && rt.rooms.length > 0) {
           for (let rIndex = 0; rIndex < rt.rooms.length; rIndex++) {
             const r = rt.rooms[rIndex]
-            const cleanNum = r.roomNumber.includes('-') ? r.roomNumber : `H${hotel.id}-${r.roomNumber}`
+            const rawNum = String(r.roomNumber || `${rIndex + 1}`).replace(/[^a-zA-Z0-9-]/g, '')
+            const baseRoomNum = `H${hotel.id}-${rawNum}`
+            const safeRoomNumber = await getUniqueRoomNumber(baseRoomNum)
             await tx.room.create({
               data: {
                 roomTypeId: createdRoomType.id,
-                roomNumber: cleanNum,
+                roomNumber: safeRoomNumber,
                 floor: Number(r.floor) || 1,
                 status: 'available',
               },
@@ -346,14 +377,14 @@ export async function POST(request: NextRequest) {
         } else {
           // Auto generate room units spread across floors
           const count = Number(rt.roomCount) || 2
-          const prefix = rt.name.substring(0, 2).toUpperCase()
           for (let u = 1; u <= count; u++) {
             const floor = ((u - 1) % (Number(totalFloors) || 3)) + 1
-            const roomNumber = `H${hotel.id}-${prefix}${floor}0${u}`
+            const baseRoomNum = `H${hotel.id}-${i + 1}${floor}0${u}`
+            const safeRoomNumber = await getUniqueRoomNumber(baseRoomNum)
             await tx.room.create({
               data: {
                 roomTypeId: createdRoomType.id,
-                roomNumber,
+                roomNumber: safeRoomNumber,
                 floor,
                 status: 'available',
               },

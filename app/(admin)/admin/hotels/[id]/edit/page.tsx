@@ -456,10 +456,10 @@ export default function EditHotelPage() {
 
           <div className="md:col-span-2">
             <ImageUpload
-              label="Cover Image"
+              label="Cover Image (Enter URL or choose image from computer/local system)"
               folder="hotels"
-              existingImage={form.imageUrl}
-              onUpload={(url) => setForm({ ...form, imageUrl: url })}
+              value={form.imageUrl}
+              onChange={(url) => setForm({ ...form, imageUrl: url })}
             />
           </div>
 

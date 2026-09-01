@@ -23,6 +23,8 @@ const createBookingSchema = z.object({
   bookerName: z.string().optional(),
   bookerUserId: z.number().optional(),
   bookerRole: z.string().optional(),
+  requestedDiscount: z.number().optional(),
+  discountReason: z.string().optional(),
 })
 
 export async function POST(request: NextRequest) {

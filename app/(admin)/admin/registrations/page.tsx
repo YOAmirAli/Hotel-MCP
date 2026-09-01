@@ -49,7 +49,7 @@ export default function AdminRegistrations() {
   const [selected, setSelected] = useState<Registration | null>(null)
   const [notes, setNotes] = useState('')
   const [processing, setProcessing] = useState(false)
-  const [filterTab, setFilterTab] = useState<'all' | 'pending' | 'approved' | 'rejected'>('all')
+  const [filterTab, setFilterTab] = useState<'all' | 'pending' | 'appeal_pending' | 'approved' | 'rejected' | 'removed'>('all')
   const [actionSuccessMsg, setActionSuccessMsg] = useState('')
 
   useEffect(() => {
@@ -77,7 +77,7 @@ export default function AdminRegistrations() {
   async function handleAction(registrationId: number, action: 'approve' | 'reject') {
     setProcessing(true)
     try {
-      const res = await fetch('/api/admin/approve-hotel', {
+      const res = await fetch('/api/admin/registrations', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -86,12 +86,12 @@ export default function AdminRegistrations() {
         body: JSON.stringify({
           registrationId,
           action,
-          notes,
+          adminNotes: notes,
         }),
       })
       const data = await res.json()
       if (data.success) {
-        setActionSuccessMsg(data.message)
+        setActionSuccessMsg(data.message || `Hotel registration successfully ${action}d!`)
         await fetchRegistrations()
         setSelected(null)
         setNotes('')
@@ -99,8 +99,9 @@ export default function AdminRegistrations() {
       } else {
         alert(data.error || 'Failed to process action.')
       }
-    } catch (error) {
-      alert('Failed to process registration. Please check your network.')
+    } catch (error: any) {
+      console.error('Approval action error:', error)
+      alert(error?.message || 'Failed to process registration. Please try again.')
     } finally {
       setProcessing(false)
     }
@@ -111,39 +112,37 @@ export default function AdminRegistrations() {
     return reg.status === filterTab
   })
 
-  const pendingCount = registrations.filter((r) => r.status === 'pending').length
+  const pendingCount = registrations.filter((r) => r.status === 'pending' || r.status === 'appeal_pending').length
 
   if (loading) {
     return (
       <div className="flex flex-col items-center justify-center py-24 space-y-3">
         <div className="w-10 h-10 border-3 border-emerald-500 border-t-transparent rounded-full animate-spin" />
-        <p className="text-sm font-medium text-slate-500">Loading hotel registrations...</p>
+        <p className="text-slate-500 font-medium text-xs">Loading property registrations & appeals...</p>
       </div>
     )
   }
 
   return (
-    <div className="space-y-6 max-w-7xl mx-auto animate-fade-in p-2 sm:p-4">
+    <div className="max-w-6xl mx-auto space-y-6 font-sans">
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <div className="flex items-center gap-2 text-xs font-bold text-slate-400 uppercase tracking-wider mb-1">
-            <Link href="/admin" className="hover:text-emerald-700">Admin</Link>
-            <span>/</span>
-            <span>Registrations</span>
-          </div>
-          <h1 className="text-2xl sm:text-3xl font-bold font-serif-title text-slate-900">
-            Hotel Registration Requests
+          <span className="text-xs font-bold uppercase tracking-wider text-emerald-800 bg-emerald-50 px-2.5 py-1 rounded-md border border-emerald-200">
+            System Administration
+          </span>
+          <h1 className="text-2xl sm:text-3xl font-bold font-serif-title text-slate-900 mt-2">
+            Hotel Registrations & Property Appeals
           </h1>
-          <p className="text-xs text-slate-500 mt-0.5">
-            Review submitted hotel properties and approve or decline onboarding requests.
+          <p className="text-xs sm:text-sm text-slate-500 mt-1">
+            Review submitted hotel properties, examine re-approval appeal claims, and approve or restore properties.
           </p>
         </div>
 
         {pendingCount > 0 && (
           <div className="flex items-center gap-2 px-4 py-2 bg-amber-500/10 border border-amber-500/30 rounded-2xl text-amber-800 text-xs font-bold shadow-xs">
             <span className="w-2.5 h-2.5 rounded-full bg-amber-500 animate-ping" />
-            <span>{pendingCount} Pending Review</span>
+            <span>{pendingCount} Pending Review / Appeal</span>
           </div>
         )}
       </div>
@@ -159,21 +158,22 @@ export default function AdminRegistrations() {
       )}
 
       {/* Filter Tabs */}
-      <div className="flex items-center gap-2 border-b border-slate-200 pb-3">
-        {(['all', 'pending', 'approved', 'rejected'] as const).map((tab) => {
+      <div className="flex items-center gap-2 border-b border-slate-200 pb-3 overflow-x-auto">
+        {(['all', 'pending', 'appeal_pending', 'approved', 'rejected', 'removed'] as const).map((tab) => {
           const count = tab === 'all' ? registrations.length : registrations.filter((r) => r.status === tab).length
           const isActive = filterTab === tab
+          const label = tab === 'appeal_pending' ? '📑 Appeals' : tab === 'removed' ? '⚠️ Removed' : tab
           return (
             <button
               key={tab}
               onClick={() => setFilterTab(tab)}
-              className={`px-4 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-2 cursor-pointer ${
+              className={`px-4 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-2 cursor-pointer shrink-0 ${
                 isActive
                   ? 'bg-slate-900 text-white shadow-sm'
                   : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
               }`}
             >
-              <span className="capitalize">{tab}</span>
+              <span className="capitalize">{label}</span>
               <span className={`px-2 py-0.5 rounded-full text-[10px] ${
                 isActive ? 'bg-white/20 text-white' : 'bg-slate-200 text-slate-700'
               }`}>
@@ -190,7 +190,7 @@ export default function AdminRegistrations() {
           <div className="bg-white rounded-3xl border border-slate-200/80 p-12 text-center space-y-3">
             <span className="material-symbols-outlined text-slate-300 text-4xl">inbox</span>
             <p className="text-sm font-semibold text-slate-700">No {filterTab !== 'all' ? filterTab : ''} hotel registrations found.</p>
-            <p className="text-xs text-slate-400">When partners register a hotel, requests will appear here for administrative approval.</p>
+            <p className="text-xs text-slate-400">When partners register a hotel or file re-approval appeals, requests will appear here.</p>
           </div>
         ) : (
           filteredRegistrations.map((reg) => {
@@ -212,12 +212,16 @@ export default function AdminRegistrations() {
                         className={`px-3 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider border ${
                           reg.status === 'pending'
                             ? 'bg-amber-50 text-amber-700 border-amber-300'
+                            : reg.status === 'appeal_pending'
+                            ? 'bg-indigo-50 text-indigo-800 border-indigo-300 font-extrabold animate-pulse'
                             : reg.status === 'approved'
                             ? 'bg-emerald-50 text-emerald-700 border-emerald-300'
+                            : reg.status === 'removed'
+                            ? 'bg-rose-950 text-rose-100 border-rose-700 font-bold'
                             : 'bg-rose-50 text-rose-700 border-rose-300'
                         }`}
                       >
-                        {reg.status === 'pending' ? '⏳ Pending Admin Review' : reg.status === 'approved' ? '🟢 Approved & Live' : '🔴 Rejected'}
+                        {reg.status === 'appeal_pending' ? '📑 Appeal Claim Pending' : reg.status}
                       </span>
                       {reg.hasDining && (
                         <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800 border border-amber-200">
@@ -258,12 +262,12 @@ export default function AdminRegistrations() {
 
                 {/* Manager & Predefined Layout Grid */}
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-3 pt-3 border-t border-slate-100 text-xs">
-                  <div className="p-3 bg-slate-50 rounded-2xl space-y-1">
-                    <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">Manager Account</span>
-                    <p className="font-bold text-slate-900">{reg.managerFirstName} {reg.managerLastName}</p>
-                    <p className="text-slate-600 flex items-center gap-1">
+                  <div className="p-3.5 bg-slate-900 text-white rounded-2xl space-y-1.5 border border-slate-800">
+                    <span className="text-[10px] font-bold text-amber-400 uppercase tracking-wider block">👤 Manager / Reclaim Applicant</span>
+                    <p className="font-bold text-sm text-white">{reg.managerFirstName} {reg.managerLastName}</p>
+                    <p className="text-emerald-400 font-semibold text-[11px] truncate">🏨 {reg.hotelName}</p>
+                    <p className="text-slate-300 text-[11px] flex items-center gap-1">
                       <span>{reg.managerEmail}</span>
-                      <span className="text-[10px] px-1.5 py-0.2 rounded bg-emerald-100 text-emerald-800 font-black">✓ Verified</span>
                     </p>
                   </div>
 
@@ -282,6 +286,13 @@ export default function AdminRegistrations() {
                     </p>
                   </div>
                 </div>
+
+                {reg.adminNotes && (
+                  <div className="p-3.5 bg-amber-50/80 border border-amber-200 text-amber-950 rounded-2xl text-xs space-y-1 font-mono">
+                    <span className="font-bold block text-[10px] uppercase text-amber-800">📋 Reclaim Request & Claim Details:</span>
+                    <p className="whitespace-pre-wrap leading-relaxed">{reg.adminNotes}</p>
+                  </div>
+                )}
               </div>
             )
           })
@@ -310,33 +321,28 @@ export default function AdminRegistrations() {
             </div>
 
             <div className="space-y-4 text-xs">
-              {/* Manager Details */}
-              <div className="p-4 bg-slate-50 rounded-2xl space-y-2 border border-slate-200">
-                <span className="text-[11px] font-bold text-slate-800 uppercase tracking-wider block">
-                  👤 Manager Information
+              {/* Manager & Property Details */}
+              <div className="p-4 bg-slate-900 text-white rounded-2xl space-y-3 border border-slate-800">
+                <span className="text-[11px] font-bold text-amber-400 uppercase tracking-wider block border-b border-slate-800 pb-1">
+                  👤 Reclaim Applicant & Property Details
                 </span>
-                <div className="grid grid-cols-2 gap-3 text-slate-700">
+                <div className="grid grid-cols-2 gap-3 text-slate-200">
                   <div>
-                    <span className="text-slate-400 block text-[10px]">Name:</span>
-                    <span className="font-bold text-slate-900">{selected.managerFirstName} {selected.managerLastName}</span>
+                    <span className="text-slate-400 block text-[10px] uppercase font-semibold">Manager Full Name:</span>
+                    <span className="font-bold text-white text-sm">{selected.managerFirstName} {selected.managerLastName}</span>
                   </div>
                   <div>
-                    <span className="text-slate-400 block text-[10px]">Email:</span>
-                    <span className="font-bold text-emerald-800 flex items-center gap-1">
-                      <span>{selected.managerEmail}</span>
-                      <span className="text-[9px] px-1 bg-emerald-100 text-emerald-900 rounded font-black">✓ Verified</span>
-                    </span>
+                    <span className="text-slate-400 block text-[10px] uppercase font-semibold">Hotel Property Name:</span>
+                    <span className="font-bold text-emerald-400 text-sm">{selected.hotelName}</span>
+                  </div>
+                  <div>
+                    <span className="text-slate-400 block text-[10px] uppercase font-semibold">Manager Email Address:</span>
+                    <span className="font-medium text-slate-200">{selected.managerEmail}</span>
                   </div>
                   {selected.managerPhone && (
                     <div>
-                      <span className="text-slate-400 block text-[10px]">Phone:</span>
-                      <span>{selected.managerPhone}</span>
-                    </div>
-                  )}
-                  {selected.hotelAddress && (
-                    <div>
-                      <span className="text-slate-400 block text-[10px]">Property Address:</span>
-                      <span>{selected.hotelAddress}</span>
+                      <span className="text-slate-400 block text-[10px] uppercase font-semibold">Contact Phone:</span>
+                      <span className="font-medium text-slate-200">{selected.managerPhone}</span>
                     </div>
                   )}
                 </div>

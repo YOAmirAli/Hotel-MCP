@@ -3,6 +3,17 @@
 import Link from 'next/link'
 import { useState, useEffect } from 'react'
 
+interface Financials {
+  registrationFeeUsd: number
+  registrationFeePkr: number
+  bookingCommissionPkr: number
+  bookingCommissionUsd: number
+  totalAdminRevenuePkr: number
+  totalAdminRevenueUsd: number
+  feePerRoomUsd: number
+  bookingCommissionPercent: number
+}
+
 interface Stats {
   totalRegistrations: number
   pendingRegistrations: number
@@ -11,8 +22,9 @@ interface Stats {
   totalRooms?: number
   occupiedRooms?: number
   totalBookings?: number
-  totalRevenue?: number
+  totalGrossRevenuePkr?: number
   occupancyRate?: number
+  financials?: Financials
 }
 
 export default function AdminDashboard() {
@@ -150,19 +162,80 @@ export default function AdminDashboard() {
         </div>
       </div>
 
+      {/* ADMIN EXPENSE CRITERIA & PLATFORM REVENUE LEDGER */}
+      <div className="bg-gradient-to-r from-slate-900 via-slate-950 to-emerald-950 text-white rounded-3xl p-6 sm:p-8 border border-slate-800 shadow-xl space-y-6">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-800/80 pb-4">
+          <div>
+            <span className="text-[10px] font-extrabold uppercase tracking-widest px-3 py-1 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
+              💎 Admin Financial Rules & Revenue Criteria
+            </span>
+            <h2 className="text-xl sm:text-2xl font-black font-serif-title text-white mt-1">
+              Platform Admin Revenue Ledger
+            </h2>
+          </div>
+          <div className="text-left sm:text-right">
+            <span className="text-[10px] font-bold uppercase text-slate-400 block">Total Admin Net Earnings</span>
+            <span className="text-2xl font-black text-emerald-400 font-serif-title">
+              PKR {(stats?.financials?.totalAdminRevenuePkr || 0).toLocaleString()} 
+              <span className="text-xs font-bold text-slate-300 ml-1.5">(${(stats?.financials?.totalAdminRevenueUsd || 0).toLocaleString()} USD)</span>
+            </span>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+          {/* Criterion 1: $1/room Hotel Registration Fee */}
+          <div className="bg-white/5 backdrop-blur-md p-5 rounded-2xl border border-white/10 space-y-2">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-bold text-amber-300 uppercase tracking-wider flex items-center gap-1.5">
+                <span>🏢 Hotel Onboarding Fee</span>
+              </span>
+              <span className="text-[10px] font-extrabold bg-amber-400/20 text-amber-300 px-2.5 py-0.5 rounded-full border border-amber-400/30">
+                $1.00 USD / Registered Room
+              </span>
+            </div>
+            <p className="text-xl font-bold font-serif-title text-white">
+              PKR {(stats?.financials?.registrationFeePkr || 0).toLocaleString()}
+              <span className="text-xs font-normal text-slate-300 ml-2">(${(stats?.financials?.registrationFeeUsd || 0).toLocaleString()} USD)</span>
+            </p>
+            <p className="text-[11px] text-slate-300">
+              Deducted at hotel registration time across {stats?.totalRooms || 0} registered rooms.
+            </p>
+          </div>
+
+          {/* Criterion 2: 2% Guest Booking Commission */}
+          <div className="bg-white/5 backdrop-blur-md p-5 rounded-2xl border border-white/10 space-y-2">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-bold text-emerald-300 uppercase tracking-wider flex items-center gap-1.5">
+                <span>💵 Guest Booking Commission</span>
+              </span>
+              <span className="text-[10px] font-extrabold bg-emerald-400/20 text-emerald-300 px-2.5 py-0.5 rounded-full border border-emerald-400/30">
+                2.0% of Total Booking Cost
+              </span>
+            </div>
+            <p className="text-xl font-bold font-serif-title text-white">
+              PKR {(stats?.financials?.bookingCommissionPkr || 0).toLocaleString()}
+              <span className="text-xs font-normal text-slate-300 ml-2">(${(stats?.financials?.bookingCommissionUsd || 0).toLocaleString()} USD)</span>
+            </p>
+            <p className="text-[11px] text-slate-300">
+              Platform commission collected automatically on all guest suite reservations.
+            </p>
+          </div>
+        </div>
+      </div>
+
       {/* Platform Financial & Performance Metrics Bar */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-5">
         <div className="bg-gradient-to-br from-emerald-900 via-emerald-950 to-slate-950 text-white p-6 rounded-3xl border border-emerald-800 shadow-md space-y-2">
           <div className="flex items-center justify-between">
             <span className="text-[10px] font-extrabold uppercase tracking-wider text-emerald-300 bg-emerald-500/20 px-2.5 py-0.5 rounded-full border border-emerald-500/30">
-              💰 Platform Financials
+              💰 Platform Gross Revenue
             </span>
             <span className="material-symbols-outlined text-emerald-400 text-xl">payments</span>
           </div>
           <p className="text-2xl sm:text-3xl font-black font-serif-title text-white">
-            PKR {(stats?.totalRevenue || 0).toLocaleString()}
+            PKR {(stats?.totalGrossRevenuePkr || 0).toLocaleString()}
           </p>
-          <p className="text-xs text-slate-300 font-medium">Gross Platform Booking Revenue</p>
+          <p className="text-xs text-slate-300 font-medium">Gross Platform Guest Booking Volume</p>
         </div>
 
         <div className="bg-white p-6 rounded-3xl border border-slate-200/80 shadow-sm space-y-2">

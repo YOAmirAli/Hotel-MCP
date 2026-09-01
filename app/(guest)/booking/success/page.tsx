@@ -186,6 +186,14 @@ Thank you for choosing LuxeStay Sanctuary!
       )}
 
       <div className="mt-8 flex flex-col sm:flex-row items-center justify-center gap-4">
+        {bookingId && (
+          <Link
+            href={`/booking/invoice/${bookingId}`}
+            className="w-full sm:w-auto px-6 py-3 bg-slate-900 text-white rounded-xl font-bold text-xs uppercase tracking-wider hover:bg-slate-800 transition-all shadow-lg flex items-center justify-center gap-2"
+          >
+            <span>📥 Download PDF Invoice</span>
+          </Link>
+        )}
         <Link
           href="/my-bookings"
           className="w-full sm:w-auto px-6 py-3 bg-emerald-600 text-white rounded-xl font-bold text-xs uppercase tracking-wider hover:bg-emerald-700 transition-all shadow-md"

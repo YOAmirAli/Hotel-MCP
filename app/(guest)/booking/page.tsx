@@ -132,6 +132,11 @@ function BookingFormContent() {
   const [bookingFor, setBookingFor] = useState<"myself" | "someone_else">("myself")
   const [bookingComment, setBookingComment] = useState("")
 
+  // Special Discount Request State
+  const [wantDiscountRequest, setWantDiscountRequest] = useState(false)
+  const [discountPercentage, setDiscountPercentage] = useState(15)
+  const [discountReason, setDiscountReason] = useState("")
+
   // Auto-fill logged in user info on mount
   useEffect(() => {
     if (typeof window === "undefined") return
@@ -230,7 +235,7 @@ function BookingFormContent() {
       if (data.success && data.token) {
         localStorage.setItem("token", data.token)
         if (data.user) localStorage.setItem("user", JSON.stringify(data.user))
-        document.cookie = `token=${data.token}; path=/; max-age=604800`
+        document.cookie = `token=${data.token}; path=/; max-age=2592000; SameSite=Lax`
         window.dispatchEvent(new Event("auth-change"))
 
         const payload = JSON.parse(atob(data.token.split(".")[1]))
@@ -367,6 +372,8 @@ function BookingFormContent() {
           bookerName: accountProfile.isLoggedIn ? `${accountProfile.firstName} ${accountProfile.lastName}`.trim() : undefined,
           bookerUserId: accountProfile.isLoggedIn ? accountProfile.userId : undefined,
           bookerRole: accountProfile.role || "guest",
+          requestedDiscount: wantDiscountRequest ? discountPercentage : undefined,
+          discountReason: wantDiscountRequest ? (discountReason.trim() || "Special stay discount request") : undefined,
         }),
       })
 
@@ -808,6 +815,67 @@ function BookingFormContent() {
                   isFree={isExecutiveOrStaff}
                   onChange={(checked) => setSelectedServices({ ...selectedServices, lateCheckout: checked })}
                 />
+              </div>
+
+              {/* SPECIAL MANAGER DISCOUNT REQUEST CARD */}
+              <div className="p-5 bg-amber-50/70 border border-amber-300/80 rounded-2xl space-y-3">
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-2">
+                    <span className="text-xl">🏷️</span>
+                    <div>
+                      <h4 className="font-bold text-amber-950 text-sm">Request Special Manager Discount</h4>
+                      <p className="text-xs text-amber-800">
+                        Submit a discount request directly to the Hotel Manager for approval.
+                      </p>
+                    </div>
+                  </div>
+
+                  <input
+                    type="checkbox"
+                    checked={wantDiscountRequest}
+                    onChange={(e) => setWantDiscountRequest(e.target.checked)}
+                    className="w-5 h-5 rounded border-amber-400 text-amber-600 focus:ring-amber-500 accent-amber-600 cursor-pointer"
+                  />
+                </div>
+
+                {wantDiscountRequest && (
+                  <div className="pt-3 border-t border-amber-200/80 space-y-3 animate-fade-in text-xs">
+                    <div>
+                      <label className="block font-bold text-amber-950 uppercase tracking-wider mb-1">
+                        Select Requested Discount Percentage *
+                      </label>
+                      <div className="flex items-center gap-2">
+                        {[10, 15, 20, 25].map((pct) => (
+                          <button
+                            key={pct}
+                            type="button"
+                            onClick={() => setDiscountPercentage(pct)}
+                            className={`px-4 py-2 rounded-xl font-bold transition-all ${
+                              discountPercentage === pct
+                                ? "bg-amber-600 text-white shadow-sm"
+                                : "bg-white text-amber-900 border border-amber-300 hover:bg-amber-100"
+                            }`}
+                          >
+                            {pct}% OFF
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    <div>
+                      <label className="block font-bold text-amber-950 uppercase tracking-wider mb-1">
+                        Reason / Note for Hotel Manager *
+                      </label>
+                      <input
+                        type="text"
+                        value={discountReason}
+                        onChange={(e) => setDiscountReason(e.target.value)}
+                        placeholder="e.g. Extended stay / Repeating guest / Corporate group booking"
+                        className="w-full p-2.5 bg-white border border-amber-300 rounded-xl text-xs text-amber-950 outline-none focus:ring-2 focus:ring-amber-500"
+                      />
+                    </div>
+                  </div>
+                )}
               </div>
             </div>
           )}

@@ -10,6 +10,7 @@ interface Message {
 
 export default function ChatWidget() {
   const [isOpen, setIsOpen] = useState(false)
+  const [isLoggedIn, setIsLoggedIn] = useState(false)
   const [messages, setMessages] = useState<Message[]>([
     {
       role: 'assistant',
@@ -23,11 +24,18 @@ export default function ChatWidget() {
   const inputRef = useRef<HTMLInputElement>(null)
 
   useEffect(() => {
+    const token = localStorage.getItem('token') || document.cookie.includes('token=')
+    setIsLoggedIn(!!token)
+  }, [])
+
+  useEffect(() => {
     if (isOpen) {
       messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' })
       inputRef.current?.focus()
     }
   }, [messages, isOpen])
+
+  if (!isLoggedIn) return null
 
   async function handleSend(textToSend?: string) {
     const text = (textToSend || input).trim()

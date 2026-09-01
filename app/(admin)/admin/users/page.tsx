@@ -66,6 +66,8 @@ export default function AdminUsers() {
   const [filterRole, setFilterRole] = useState<string>('all')
   const [searchQuery, setSearchQuery] = useState('')
   const [selectedUser, setSelectedUser] = useState<User | null>(null)
+  const [masterHistory, setMasterHistory] = useState<any>(null)
+  const [historyLoading, setHistoryLoading] = useState(false)
   const [toastMessage, setToastMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null)
   const [actionLoading, setActionLoading] = useState(false)
 
@@ -85,6 +87,25 @@ export default function AdminUsers() {
   useEffect(() => {
     fetchUsers()
   }, [])
+
+  const handleSelectUser = async (u: User) => {
+    setSelectedUser(u)
+    setMasterHistory(null)
+    setHistoryLoading(true)
+    try {
+      const res = await fetch(`/api/admin/users/${u.id}/history`, {
+        headers: { Authorization: `Bearer ${localStorage.getItem('token')}` },
+      })
+      const data = await res.json()
+      if (data.success) {
+        setMasterHistory(data)
+      }
+    } catch (e) {
+      console.error('Error fetching master history:', e)
+    } finally {
+      setHistoryLoading(false)
+    }
+  }
 
   async function handleCreateUser(e: React.FormEvent) {
     e.preventDefault()
@@ -422,9 +443,9 @@ export default function AdminUsers() {
                           {/* View Details Button */}
                           <button
                             type="button"
-                            onClick={() => setSelectedUser(user)}
+                            onClick={() => handleSelectUser(user)}
                             className="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-bold transition-all flex items-center gap-1 cursor-pointer"
-                            title="View full user details"
+                            title="View full user details & master multi-hotel history"
                           >
                             <span>Details</span>
                             <span>➔</span>
@@ -565,37 +586,64 @@ export default function AdminUsers() {
                 </div>
               )}
 
-              {/* GUEST RECENT BOOKINGS */}
-              {selectedUser.guest?.bookings && selectedUser.guest.bookings.length > 0 && (
-                <div className="space-y-3">
-                  <span className="text-xs font-bold uppercase text-slate-400 tracking-wider block">
-                    Recent Bookings ({selectedUser.guest.bookings.length})
+              {/* REQUIREMENT 2: MULTI-HOTEL MASTER BOOKING & FEEDBACK AUDIT (ADMIN SCOPE) */}
+              <div className="space-y-3 pt-2 border-t border-slate-100">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-extrabold uppercase text-slate-700 tracking-wider flex items-center gap-1.5">
+                    <span>🌐 Multi-Hotel Master Booking & Feedback Audit</span>
                   </span>
-                  <div className="space-y-2">
-                    {selectedUser.guest.bookings.map((b) => (
-                      <div
-                        key={b.id}
-                        className="p-3.5 bg-slate-50 rounded-2xl border border-slate-200 flex items-center justify-between text-xs"
-                      >
-                        <div className="space-y-0.5">
-                          <p className="font-bold text-slate-900">
-                            {b.room?.roomType?.name || 'Suite'} (Room #{b.room?.roomNumber || '—'})
-                          </p>
-                          <p className="text-[11px] text-slate-500">
-                            📅 {new Date(b.checkIn).toLocaleDateString()} ➔ {new Date(b.checkOut).toLocaleDateString()}
-                          </p>
+                  {masterHistory && (
+                    <span className="text-[11px] font-bold text-emerald-800 bg-emerald-100 px-2.5 py-0.5 rounded-full">
+                      {masterHistory.hotelsCount || 0} Unique Hotel{masterHistory.hotelsCount === 1 ? '' : 's'} Booked
+                    </span>
+                  )}
+                </div>
+
+                {historyLoading ? (
+                  <div className="p-4 bg-slate-50 rounded-2xl border border-slate-200 text-center text-slate-500 text-xs animate-pulse">
+                    Loading cross-hotel master booking records & feedbacks...
+                  </div>
+                ) : masterHistory?.multiHotelBookings && masterHistory.multiHotelBookings.length > 0 ? (
+                  <div className="space-y-2.5 max-h-[300px] overflow-y-auto pr-1">
+                    {masterHistory.multiHotelBookings.map((b: any) => (
+                      <div key={b.id} className="p-4 bg-slate-50 rounded-2xl border border-slate-200 space-y-2 text-xs">
+                        <div className="flex items-center justify-between border-b border-slate-200 pb-2">
+                          <div>
+                            <span className="font-extrabold text-sm text-slate-900 block">{b.hotelName}</span>
+                            <span className="text-[11px] text-slate-500 font-medium">📍 {b.hotelCity} • Suite #{b.roomNumber} ({b.roomTypeName})</span>
+                          </div>
+                          <div className="text-right">
+                            <span className="font-black text-emerald-800 text-xs block">PKR {b.totalAmount.toLocaleString()}</span>
+                            <span className="text-[10px] font-bold uppercase px-2 py-0.5 rounded bg-emerald-100 text-emerald-900">
+                              {b.status}
+                            </span>
+                          </div>
                         </div>
-                        <div className="text-right">
-                          <p className="font-bold text-emerald-700">{formatPrice(b.totalAmount)}</p>
-                          <span className="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-emerald-100 text-emerald-800">
-                            {b.status}
-                          </span>
+
+                        <div className="flex justify-between text-[11px] text-slate-600">
+                          <span>📅 Stay: {new Date(b.checkIn).toLocaleDateString()} to {new Date(b.checkOut).toLocaleDateString()}</span>
+                          {b.bookerInfo?.roleName && (
+                            <span className="font-bold text-amber-800 bg-amber-50 px-2 py-0.5 rounded border border-amber-200">
+                              Booked by: {b.bookerInfo.roleName}
+                            </span>
+                          )}
                         </div>
+
+                        {b.checkoutRemarks && (
+                          <div className="p-2 bg-rose-50 border border-rose-200 rounded-lg text-[11px] text-rose-950">
+                            <span className="font-bold uppercase text-[10px] block text-rose-800">Check-Out Remarks:</span>
+                            <span>"{b.checkoutRemarks}"</span>
+                          </div>
+                        )}
                       </div>
                     ))}
                   </div>
-                </div>
-              )}
+                ) : (
+                  <div className="p-6 text-center bg-slate-50 rounded-2xl border border-slate-200 text-slate-500 text-xs font-medium">
+                    No multi-hotel booking history recorded for this user across properties yet.
+                  </div>
+                )}
+              </div>
 
               {/* ROLE MANAGEMENT ACTIONS */}
               {selectedUser.role !== 'admin' && (

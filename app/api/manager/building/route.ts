@@ -13,7 +13,7 @@ export async function GET(request: NextRequest) {
     }
 
     const payload = verifyToken(token)
-    if (!payload || (payload.role !== 'hotel_manager' && payload.role !== 'admin')) {
+    if (!payload || (payload.role !== 'hotel_manager' && payload.role !== 'admin' && payload.role !== 'receptionist')) {
       return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
     }
 
@@ -44,11 +44,8 @@ export async function GET(request: NextRequest) {
               include: {
                 roomType: true,
                 bookings: {
-                  where: {
-                    status: { in: ['confirmed', 'pending', 'checked_in', 'occupied'] },
-                  },
-                  orderBy: { checkIn: 'desc' },
-                  take: 1,
+                  orderBy: { createdAt: 'desc' },
+                  take: 10,
                   include: {
                     guest: true,
                   },
@@ -64,8 +61,25 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ error: 'Hotel not found' }, { status: 404 })
     }
 
-    // Flatten all rooms across room types
-    const allRooms = hotel.roomTypes.flatMap((rt) => rt.rooms)
+    // Process rooms: separate active booking vs completed history bookings
+    const allRooms = hotel.roomTypes.flatMap((rt) =>
+      rt.rooms.map((room) => {
+        const activeBooking = room.bookings.find((b) =>
+          ['confirmed', 'pending', 'checked_in', 'occupied'].includes(b.status)
+        )
+        const historyBookings = room.bookings.filter((b) => b.status === 'completed')
+
+        return {
+          id: room.id,
+          roomNumber: room.roomNumber,
+          floor: room.floor,
+          status: room.status,
+          roomType: room.roomType,
+          bookings: activeBooking ? [activeBooking] : [],
+          history: historyBookings,
+        }
+      })
+    )
 
     // Group rooms by floor
     const floorMap: { [floor: number]: typeof allRooms } = {}
@@ -75,7 +89,7 @@ export async function GET(request: NextRequest) {
       floorMap[f].push(room)
     }
 
-    // Sort floors descending (top floor first, ground floor last)
+    // Sort floors descending
     const sortedFloors = Object.keys(floorMap)
       .map(Number)
       .sort((a, b) => b - a)
@@ -85,7 +99,6 @@ export async function GET(request: NextRequest) {
         rooms: floorMap[floorNumber].sort((a, b) => a.roomNumber.localeCompare(b.roomNumber, undefined, { numeric: true })),
       }))
 
-    // Calculate metrics: Free/Vacant (green) vs Booked/Occupied (red)
     const totalRooms = allRooms.length
     const bookedCount = allRooms.filter(
       (r) => r.status === 'occupied' || r.status === 'booked' || (r.bookings && r.bookings.length > 0)
@@ -104,6 +117,7 @@ export async function GET(request: NextRequest) {
         imageUrl: hotel.imageUrl,
         phone: hotel.phone,
         status: hotel.status,
+        hasDining: hotel.hasDining === true,
       },
       roomTypes: hotel.roomTypes.map((rt) => ({
         id: rt.id,

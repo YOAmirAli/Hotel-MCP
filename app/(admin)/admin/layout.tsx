@@ -7,9 +7,11 @@ import ChatWidget from '@/components/chat/ChatWidget'
 
 const navItems = [
   { label: 'Dashboard', href: '/admin', icon: 'dashboard' },
+  { label: 'Master Booking History', href: '/admin/booking-history', icon: 'assignment_turned_in' },
   { label: 'Registrations', href: '/admin/registrations', icon: 'assignment_turned_in' },
   { label: 'Hotels', href: '/admin/hotels', icon: 'hotel' },
   { label: 'Users', href: '/admin/users', icon: 'group' },
+  { label: 'Expense PDF Reports', href: '/manager/expenses', icon: 'assignment_turned_in' },
 ]
 
 export default function AdminLayout({
@@ -24,6 +26,8 @@ export default function AdminLayout({
   const [notifications, setNotifications] = useState<any[]>([])
   const [unreadCount, setUnreadCount] = useState(0)
   const [showNotifications, setShowNotifications] = useState(false)
+  const [isTwoFactorEnabled, setIsTwoFactorEnabled] = useState(false)
+  const [toggling2FA, setToggling2FA] = useState(false)
 
   const [lastReadTime, setLastReadTime] = useState<number>(() => {
     if (typeof window !== 'undefined') {
@@ -31,6 +35,50 @@ export default function AdminLayout({
     }
     return 0
   })
+
+  // Fetch 2FA status
+  const fetch2FAStatus = async () => {
+    try {
+      const token = typeof window !== 'undefined' ? localStorage.getItem('token') : null
+      if (!token) return
+      const res = await fetch('/api/auth/two-factor', {
+        headers: { Authorization: `Bearer ${token}` },
+      })
+      const data = await res.json()
+      if (data.success) {
+        setIsTwoFactorEnabled(Boolean(data.isTwoFactorEnabled))
+      }
+    } catch {
+      // ignore
+    }
+  }
+
+  // Toggle 2FA status
+  const handleToggle2FA = async () => {
+    setToggling2FA(true)
+    try {
+      const token = localStorage.getItem('token')
+      const targetState = !isTwoFactorEnabled
+      const res = await fetch('/api/auth/two-factor', {
+        method: 'PATCH',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ isTwoFactorEnabled: targetState }),
+      })
+      const data = await res.json()
+      if (data.success) {
+        setIsTwoFactorEnabled(targetState)
+      } else {
+        alert(data.error || 'Failed to update 2FA setting')
+      }
+    } catch {
+      alert('Network error')
+    } finally {
+      setToggling2FA(false)
+    }
+  }
 
   // Fetch live notifications
   const fetchNotifications = async () => {
@@ -67,6 +115,7 @@ export default function AdminLayout({
 
   useEffect(() => {
     fetchNotifications()
+    fetch2FAStatus()
     const interval = setInterval(fetchNotifications, 8000)
     return () => clearInterval(interval)
   }, [lastReadTime])
@@ -151,51 +200,36 @@ export default function AdminLayout({
               <Link
                 key={item.href}
                 href={item.href}
-                className={`group relative flex items-center justify-between px-4 py-3.5 rounded-2xl transition-all duration-300 ${
+                className={`group flex items-center gap-3.5 px-4 py-3.5 rounded-2xl transition-all duration-300 relative text-xs font-bold tracking-wide overflow-hidden ${
                   isActive
-                    ? 'bg-gradient-to-r from-emerald-500/25 via-emerald-500/15 to-transparent text-emerald-200 font-bold border border-emerald-400/30 shadow-[0_8px_30px_-10px_rgba(16,185,129,0.4)]'
-                    : 'text-slate-400 hover:bg-slate-800/70 hover:text-white border border-transparent hover:border-slate-700/60'
+                    ? 'bg-gradient-to-r from-emerald-500/25 via-emerald-500/15 to-teal-500/10 text-white border border-emerald-500/30 shadow-[0_4px_20px_-4px_rgba(16,185,129,0.3)]'
+                    : 'text-slate-400 hover:text-slate-100 hover:bg-slate-800/40 border border-transparent'
                 }`}
               >
                 {isActive && (
-                  <span className="absolute left-0 top-1/2 -translate-y-1/2 w-1 h-8 bg-gradient-to-b from-emerald-400 to-emerald-600 rounded-r-full shadow-[0_0_12px_#34d399]"></span>
+                  <div className="absolute left-0 top-1/2 -translate-y-1/2 w-1.5 h-7 bg-gradient-to-b from-emerald-400 to-teal-400 rounded-r-full shadow-[0_0_12px_#34d399]"></div>
                 )}
-                <div className="flex items-center gap-3.5 relative z-10">
-                  <span className={`w-9 h-9 rounded-xl flex items-center justify-center transition-all duration-300 ${
-                    isActive
-                      ? 'bg-gradient-to-br from-emerald-500 to-teal-600 text-white shadow-[0_8px_20px_-6px_rgba(16,185,129,0.5)]'
-                      : 'bg-slate-800/60 text-slate-400 group-hover:bg-emerald-500/20 group-hover:text-emerald-300'
-                  } group-hover:scale-110`}>
-                    <span className={`material-symbols-filled text-xl transition-transform duration-300 ${isActive ? '' : 'group-hover:rotate-6'}`}>
-                      {item.icon}
-                    </span>
-                  </span>
-                  <span className="text-sm tracking-wide">{item.label}</span>
-                </div>
-                {isActive ? (
-                  <div className="flex items-center gap-1.5 relative z-10">
-                    <span className="w-2 h-2 rounded-full bg-emerald-400 shadow-[0_0_10px_#34d399] animate-pulse"></span>
-                    <span className="material-symbols-filled text-emerald-400 text-lg">chevron_right</span>
-                  </div>
-                ) : (
-                  <span className="material-symbols-outlined text-slate-600 text-base group-hover:text-slate-400 group-hover:translate-x-0.5 transition-all duration-300 opacity-0 group-hover:opacity-100">
-                    chevron_right
-                  </span>
-                )}
+                <span
+                  className={`material-symbols-filled text-xl transition-all duration-300 group-hover:scale-110 ${
+                    isActive ? 'text-emerald-400' : 'text-slate-400 group-hover:text-slate-200'
+                  }`}
+                >
+                  {item.icon}
+                </span>
+                <span className="flex-1 truncate">{item.label}</span>
               </Link>
             )
           })}
         </nav>
 
-        {/* Footer Admin Info & Logout */}
-        <div className="border-t border-slate-800/60 pt-4 px-4 space-y-3 relative z-10">
-          <div className="bg-gradient-to-br from-slate-800/80 via-slate-800/60 to-slate-800/40 p-3.5 rounded-2xl border border-slate-700/50 flex items-center gap-3.5 shadow-[0_4px_16px_-6px_rgba(0,0,0,0.2)] backdrop-blur-md">
-            <div className="w-11 h-11 rounded-2xl bg-gradient-to-br from-emerald-500/30 via-emerald-400/20 to-teal-500/30 border border-emerald-400/30 text-emerald-200 flex items-center justify-center font-black text-base shadow-[0_4px_12px_-4px_rgba(16,185,129,0.4)] relative overflow-hidden">
-              <div className="absolute inset-0 bg-gradient-to-r from-white/20 via-transparent to-transparent translate-x-[-100%] animate-float-elegant"></div>
-              <span className="relative z-10">{adminEmail.charAt(0).toUpperCase()}</span>
+        {/* Sidebar Footer User Info & Logout */}
+        <div className="px-5 pt-4 border-t border-slate-800/80 space-y-3 relative z-10">
+          <div className="flex items-center gap-3 p-3 rounded-2xl bg-slate-900/60 border border-slate-800/80">
+            <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-emerald-500 to-teal-600 text-white flex items-center justify-center font-bold text-sm shadow-md">
+              {adminEmail.charAt(0).toUpperCase()}
             </div>
-            <div className="flex-1 min-w-0 space-y-0.5">
-              <p className="text-sm font-bold text-white flex items-center gap-1.5">
+            <div className="flex-1 min-w-0">
+              <p className="text-xs font-extrabold text-white truncate flex items-center gap-1.5">
                 Administrator
                 <span className="inline-flex items-center px-1.5 py-0.5 rounded-full text-[9px] font-black uppercase tracking-wider bg-emerald-500/20 text-emerald-300 border border-emerald-400/30">
                   Super
@@ -229,11 +263,33 @@ export default function AdminLayout({
           </div>
 
           <div className="flex items-center gap-3 relative">
+            {/* 2FA Toggle Button */}
+            <button
+              type="button"
+              onClick={handleToggle2FA}
+              disabled={toggling2FA}
+              className={`px-3.5 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 border cursor-pointer ${
+                isTwoFactorEnabled
+                  ? 'bg-emerald-50 hover:bg-emerald-100 text-emerald-900 border-emerald-300'
+                  : 'bg-amber-50 hover:bg-amber-100 text-amber-900 border-amber-300'
+              }`}
+              title="Click to enable or disable 2-Step OTP Verification on login"
+            >
+              <span>{isTwoFactorEnabled ? '🔒 2FA Enabled' : '🔓 2FA Disabled'}</span>
+            </button>
+
+            <Link
+              href="/profile"
+              className="px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-emerald-50 text-slate-800 hover:text-emerald-900 text-xs font-bold transition-all flex items-center gap-1.5 border border-slate-200"
+            >
+              <span>👤 Profile Settings</span>
+            </Link>
+
             {/* Notification Bell */}
             <div className="relative">
               <button
                 type="button"
-                onClick={() => setShowNotifications(!showNotifications)}
+                onClick={handleToggleNotifications}
                 className="relative p-2.5 rounded-2xl bg-slate-100 hover:bg-slate-200 text-slate-700 transition-all cursor-pointer flex items-center justify-center border border-slate-200/80"
                 title="Platform Notifications"
               >
@@ -253,7 +309,7 @@ export default function AdminLayout({
                       <span className="material-symbols-outlined text-emerald-600">notifications_active</span>
                       <h4 className="font-bold text-slate-900 text-sm">System Notifications</h4>
                     </div>
-                    <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800">
+                    <span className="text-[10px] font-bold px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800">
                       {notifications.length} Total
                     </span>
                   </div>
@@ -264,49 +320,61 @@ export default function AdminLayout({
                       <p className="text-xs">No notifications yet</p>
                     </div>
                   ) : (
-                    <div className="space-y-2">
-                      {notifications.map((n) => (
-                        <div
-                          key={n.id}
-                          className="p-3 bg-slate-50 hover:bg-slate-100/80 rounded-2xl border border-slate-100 transition-all text-left space-y-1.5"
-                        >
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-700 bg-emerald-100 px-2 py-0.5 rounded-full">
-                              {n.type === 'hotel_registration'
-                                ? '🏨 Property Registration'
-                                : n.type === 'verification_code'
-                                ? '🔑 2FA Security Code'
-                                : n.type === 'login_alert'
-                                ? '🔐 Login Alert'
-                                : 'Notification'}
-                            </span>
-                            <span className="text-[10px] text-slate-400 font-mono">
-                              {new Date(n.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
-                            </span>
+                    <div className="space-y-2.5">
+                      {notifications.map((n) => {
+                        const isHotelReg = n.type === 'hotel_registration'
+
+                        return (
+                          <div
+                            key={n.id}
+                            className="p-3.5 bg-slate-50 hover:bg-slate-100/90 rounded-2xl border border-slate-200/80 transition-all text-left space-y-2"
+                          >
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="text-[10px] font-black uppercase tracking-wider text-emerald-800 bg-emerald-100/80 border border-emerald-300/60 px-2.5 py-0.5 rounded-full flex items-center gap-1">
+                                <span>🏨</span>
+                                <span>PROPERTY REGISTRATION</span>
+                              </span>
+                              <span className="text-[10px] text-slate-500 font-mono">
+                                {new Date(n.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                              </span>
+                            </div>
+
+                            <div>
+                              <h5 className="text-xs font-black text-slate-900 leading-snug">
+                                {n.data?.hotelName ? `New Property Pending Review: ${n.data.hotelName}` : n.title}
+                              </h5>
+
+                              {n.data ? (
+                                <div className="mt-1.5 p-2 bg-white rounded-xl border border-slate-200 text-[11px] text-slate-700 space-y-1">
+                                  <p><strong className="text-slate-900">Manager:</strong> {n.data.managerName || 'Manager'} ({n.data.managerEmail})</p>
+                                  <p><strong className="text-slate-900">Property Details:</strong> {n.data.city || 'Karachi'} • {n.data.totalFloors || 3} Floors • Max {n.data.totalRoomsCapacity || 25} Rooms</p>
+                                </div>
+                              ) : (
+                                <p className="text-[11px] text-slate-600 mt-1 leading-relaxed">{n.description}</p>
+                              )}
+                            </div>
+
+                            {n.code && (
+                              <div className="p-1.5 bg-emerald-950 text-emerald-300 font-mono text-center text-xs font-black rounded-lg">
+                                OTP: {n.code}
+                              </div>
+                            )}
+
+                            {isHotelReg && (
+                              <div className="pt-1">
+                                <Link
+                                  href="/admin/registrations"
+                                  onClick={() => setShowNotifications(false)}
+                                  className="inline-flex items-center gap-1 px-3.5 py-1.5 bg-emerald-700 hover:bg-emerald-800 text-white rounded-xl text-[10px] font-bold uppercase tracking-wider transition-all shadow-xs"
+                                >
+                                  <span>Review & Approve</span>
+                                  <span>→</span>
+                                </Link>
+                              </div>
+                            )}
                           </div>
-
-                          <h5 className="text-xs font-bold text-slate-900 leading-snug">{n.title}</h5>
-                          <p className="text-[11px] text-slate-600 leading-relaxed">{n.description}</p>
-
-                          {n.code && (
-                            <div className="p-1.5 bg-emerald-950 text-emerald-300 font-mono text-center text-xs font-black rounded-lg">
-                              OTP: {n.code}
-                            </div>
-                          )}
-
-                          {n.type === 'hotel_registration' && (
-                            <div className="pt-1 flex gap-2">
-                              <Link
-                                href="/admin/registrations"
-                                onClick={() => setShowNotifications(false)}
-                                className="px-3 py-1 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg text-[10px] font-bold uppercase"
-                              >
-                                Review & Approve
-                              </Link>
-                            </div>
-                          )}
-                        </div>
-                      ))}
+                        )
+                      })}
                     </div>
                   )}
 
@@ -324,7 +392,7 @@ export default function AdminLayout({
                         setUnreadCount(0)
                         setShowNotifications(false)
                       }}
-                      className="text-slate-400 hover:text-slate-600"
+                      className="text-slate-400 hover:text-slate-600 cursor-pointer"
                     >
                       Close
                     </button>
@@ -356,4 +424,4 @@ export default function AdminLayout({
       <ChatWidget />
     </div>
   )
-}
+}

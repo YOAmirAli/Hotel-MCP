@@ -51,6 +51,7 @@ export async function GET(request: NextRequest) {
                         lastName: true,
                         email: true,
                         phone: true,
+                        preferences: true,
                       },
                     },
                   },
@@ -101,7 +102,7 @@ export async function GET(request: NextRequest) {
     const activeBookings = await prisma.booking.findMany({
       where: {
         roomId: { in: roomIds },
-        status: { not: 'cancelled' },
+        status: { in: ['confirmed', 'checked_in'] },
       },
       include: {
         guest: true,
@@ -111,8 +112,7 @@ export async function GET(request: NextRequest) {
           },
         },
       },
-      orderBy: { createdAt: 'desc' },
-      take: 30,
+      orderBy: { checkIn: 'desc' },
     })
 
     return NextResponse.json({
@@ -120,25 +120,24 @@ export async function GET(request: NextRequest) {
       hotel: {
         id: hotel.id,
         name: hotel.name,
-        city: hotel.city,
-        address: hotel.address,
+        city: hotel.city || 'Islamabad',
+        address: hotel.address || '',
         totalFloors: hotel.totalFloors || 1,
         totalRooms,
         availableRooms,
         occupiedRooms,
         maintenanceRooms,
+        hasDining: hotel.hasDining === true,
       },
       rooms: allRooms,
-      roomTypes: hotel.roomTypes,
       activeBookings,
     })
   } catch (error: any) {
     console.error('Error fetching receptionist data:', error)
-    return NextResponse.json({ error: 'Failed to load receptionist data' }, { status: 500 })
+    return NextResponse.json({ error: error?.message || 'Failed to fetch receptionist data' }, { status: 500 })
   }
 }
 
-// Walk-in / Receptionist Direct Room Booking
 export async function POST(request: NextRequest) {
   try {
     const token =
@@ -150,33 +149,73 @@ export async function POST(request: NextRequest) {
     }
 
     const payload = verifyToken(token)
-    if (!payload || (payload.role !== 'receptionist' && payload.role !== 'hotel_manager' && payload.role !== 'admin')) {
+    if (!payload || !['receptionist', 'hotel_manager', 'admin'].includes(payload.role)) {
       return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
     }
 
     const body = await request.json()
-    const { roomId, guestFirstName, guestLastName, guestEmail, guestPhone, checkIn, checkOut, paymentMethod } = body
+    const {
+      roomId,
+      guestFirstName,
+      guestLastName,
+      guestEmail,
+      guestPhone,
+      checkIn,
+      checkOut,
+    } = body
 
     if (!roomId || !guestFirstName || !guestLastName || !guestEmail || !checkIn || !checkOut) {
-      return NextResponse.json({ error: 'Room ID, guest name, email, check-in, and check-out dates are required.' }, { status: 400 })
+      return NextResponse.json({ error: 'Room ID, guest details, check-in, and check-out dates are required' }, { status: 400 })
     }
 
-    const targetRoomId = Number(roomId)
+    // Email format validation
+    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
+    if (!emailRegex.test(guestEmail.trim())) {
+      return NextResponse.json({ error: 'Please enter a valid guest email address format (e.g. guest@example.com)' }, { status: 400 })
+    }
+
     const room = await prisma.room.findUnique({
-      where: { id: targetRoomId },
+      where: { id: Number(roomId) },
       include: { roomType: true },
     })
 
     if (!room) {
-      return NextResponse.json({ error: 'Selected room unit not found.' }, { status: 404 })
+      return NextResponse.json({ error: 'Room unit not found' }, { status: 404 })
     }
 
     const start = new Date(checkIn)
     const end = new Date(checkOut)
-    const nights = Math.max(1, Math.ceil((end.getTime() - start.getTime()) / (1000 * 3600 * 24)))
-    const totalPrice = (room.roomType.basePrice || 15000) * nights
 
-    // Find or create Guest user account
+    if (isNaN(start.getTime()) || isNaN(end.getTime())) {
+      return NextResponse.json({ error: 'Invalid date format' }, { status: 400 })
+    }
+
+    if (end <= start) {
+      return NextResponse.json({ error: 'Check-out date must be AFTER check-in date' }, { status: 400 })
+    }
+
+    const nights = Math.max(1, Math.ceil((end.getTime() - start.getTime()) / (1000 * 3600 * 24)))
+    const totalPrice = room.roomType.basePrice * nights
+
+    const { requestedDiscount, discountReason } = body
+    const discountRequestData = (requestedDiscount || discountReason) ? {
+      requestedPercentage: Number(requestedDiscount) || 15,
+      reason: discountReason ? discountReason.trim() : 'Walk-in receptionist discount request for manager review',
+      status: 'pending',
+      requestedAt: new Date().toISOString(),
+      requestedByRole: payload.role,
+    } : null
+
+    // Booker info transparency payload
+    const bookerInfo = {
+      name: `${payload.firstName || ''} ${payload.lastName || ''}`.trim() || 'Front Desk Receptionist',
+      email: payload.email,
+      role: payload.role,
+      roleName: 'Front Desk Receptionist',
+      bookedAt: new Date().toISOString(),
+    }
+
+    // Find or create User & Guest account
     let guestUser = await prisma.user.findUnique({
       where: { email: guestEmail.toLowerCase().trim() },
       include: { guest: true },
@@ -186,7 +225,7 @@ export async function POST(request: NextRequest) {
       guestUser = await prisma.user.create({
         data: {
           email: guestEmail.toLowerCase().trim(),
-          password: 'walkin-guest-pass',
+          password: 'walkinpassword123',
           firstName: guestFirstName.trim(),
           lastName: guestLastName.trim(),
           phone: guestPhone ? guestPhone.trim() : null,
@@ -194,10 +233,11 @@ export async function POST(request: NextRequest) {
           isEmailVerified: true,
           guest: {
             create: {
+              email: guestEmail.toLowerCase().trim(),
               firstName: guestFirstName.trim(),
               lastName: guestLastName.trim(),
-              email: guestEmail.toLowerCase().trim(),
               phone: guestPhone ? guestPhone.trim() : null,
+              preferences: { bookerInfo, discountRequest: discountRequestData },
             },
           },
         },
@@ -211,12 +251,24 @@ export async function POST(request: NextRequest) {
           lastName: guestLastName.trim(),
           email: guestEmail.toLowerCase().trim(),
           phone: guestPhone ? guestPhone.trim() : null,
+          preferences: { bookerInfo, discountRequest: discountRequestData },
         },
       })
       guestUser = (await prisma.user.findUnique({
         where: { id: guestUser.id },
         include: { guest: true },
       }))!
+    } else {
+      // Update guest preferences with booker info & discount request
+      const existingPrefs = typeof guestUser.guest.preferences === 'object' && guestUser.guest.preferences !== null
+        ? (guestUser.guest.preferences as any)
+        : {}
+      await prisma.guest.update({
+        where: { id: guestUser.guest.id },
+        data: {
+          preferences: { ...existingPrefs, bookerInfo, discountRequest: discountRequestData || existingPrefs.discountRequest },
+        },
+      })
     }
 
     const guestId = guestUser.guest!.id
@@ -282,12 +334,40 @@ export async function PATCH(request: NextRequest) {
     }
 
     const body = await request.json()
-    const { action = 'update_status', roomId, bookingId, status, maintenanceNotes, checkIn, checkOut } = body
+    const { action = 'update_status', roomId, bookingId, status, maintenanceNotes, checkIn, checkOut, remarks } = body
 
-    // 1. CHECK OUT GUEST ACTION
+    // 1. CHECK OUT GUEST ACTION WITH MANDATORY REMARKS
     if (action === 'checkout') {
       if (!roomId) {
         return NextResponse.json({ error: 'Room ID is required for checkout' }, { status: 400 })
+      }
+
+      if (!remarks || !remarks.trim()) {
+        return NextResponse.json({ error: 'Check-out remarks & release notes are required before releasing the room unit' }, { status: 400 })
+      }
+
+      const activeBooking = await prisma.booking.findFirst({
+        where: { roomId: Number(roomId), status: { in: ['confirmed', 'checked_in'] } },
+        include: { guest: true },
+      })
+
+      if (activeBooking && activeBooking.guest) {
+        const existingPrefs = typeof activeBooking.guest.preferences === 'object' && activeBooking.guest.preferences !== null
+          ? (activeBooking.guest.preferences as any)
+          : {}
+
+        await prisma.guest.update({
+          where: { id: activeBooking.guest.id },
+          data: {
+            preferences: {
+              ...existingPrefs,
+              checkoutRemarks: remarks.trim(),
+              checkedOutByRole: payload.role,
+              checkedOutByEmail: payload.email,
+              checkedOutAt: new Date().toISOString(),
+            },
+          },
+        })
       }
 
       await prisma.$transaction([
@@ -303,7 +383,7 @@ export async function PATCH(request: NextRequest) {
 
       return NextResponse.json({
         success: true,
-        message: `Guest checked out successfully! Room status released to VACANT / Available.`,
+        message: `Guest checked out successfully! Check-out remarks recorded: "${remarks.trim()}". Room status released to VACANT / Available.`,
       })
     }
 
@@ -321,77 +401,61 @@ export async function PATCH(request: NextRequest) {
       }
 
       if (end <= start) {
-        return NextResponse.json({ error: 'Check-out date must be AFTER Check-in date.' }, { status: 400 })
+        return NextResponse.json({ error: 'Check-out date must be AFTER check-in date' }, { status: 400 })
       }
 
-      const updatedBooking = await prisma.booking.update({
+      const booking = await prisma.booking.findUnique({
         where: { id: Number(bookingId) },
-        data: { checkIn: start, checkOut: end },
+        include: { room: { include: { roomType: true } } },
+      })
+
+      if (!booking) {
+        return NextResponse.json({ error: 'Booking not found' }, { status: 404 })
+      }
+
+      const nights = Math.max(1, Math.ceil((end.getTime() - start.getTime()) / (1000 * 3600 * 24)))
+      const newTotal = booking.room.roomType.basePrice * nights
+
+      const updated = await prisma.booking.update({
+        where: { id: Number(bookingId) },
+        data: {
+          checkIn: start,
+          checkOut: end,
+          totalAmount: newTotal,
+        },
       })
 
       return NextResponse.json({
         success: true,
-        message: 'Reservation dates updated successfully.',
-        booking: updatedBooking,
+        message: `Reservation dates updated successfully! New Total: PKR ${newTotal.toLocaleString()}`,
+        booking: updated,
       })
     }
 
-    // 3. UPDATE ROOM STATUS & MAINTENANCE ACTION
-    if (!roomId || !status) {
-      return NextResponse.json({ error: 'Room ID and target status are required' }, { status: 400 })
-    }
+    // 3. UPDATE ROOM STATUS ACTION
+    if (action === 'update_status') {
+      if (!roomId || !status) {
+        return NextResponse.json({ error: 'Room ID and status are required' }, { status: 400 })
+      }
 
-    if (status === 'maintenance' && (!maintenanceNotes || maintenanceNotes.trim().length < 4)) {
-      return NextResponse.json(
-        { error: 'Mandatory Requirement: Please enter a detailed description of the maintenance issue.' },
-        { status: 400 }
-      )
-    }
-
-    const targetRoom = await prisma.room.findUnique({
-      where: { id: Number(roomId) },
-      include: { roomType: { include: { hotel: true } } },
-    })
-
-    if (!targetRoom) {
-      return NextResponse.json({ error: 'Room not found' }, { status: 404 })
-    }
-
-    const updatedRoom = await prisma.room.update({
-      where: { id: Number(roomId) },
-      data: {
-        status,
-        maintenanceNotes: status === 'maintenance' ? maintenanceNotes.trim() : null,
-      },
-    })
-
-    if (status === 'maintenance') {
-      const staffName = `${payload.firstName || ''} ${payload.lastName || ''}`.trim() || payload.email
-      const { recordNotification, ADMIN_EMAIL } = await import('@/lib/email/verification')
-
-      recordNotification({
-        type: 'login_alert',
-        recipient: ADMIN_EMAIL,
-        title: `🔧 Maintenance Logged: Room #${targetRoom.roomNumber}`,
-        description: `Room #${targetRoom.roomNumber} (${targetRoom.roomType.hotel.name}) set to Maintenance by ${staffName}. Notes: "${maintenanceNotes.trim()}"`,
+      const updatedRoom = await prisma.room.update({
+        where: { id: Number(roomId) },
         data: {
-          roomNumber: targetRoom.roomNumber,
-          hotelName: targetRoom.roomType.hotel.name,
-          staffName,
-          maintenanceNotes: maintenanceNotes.trim(),
+          status,
+          ...(maintenanceNotes !== undefined && { maintenanceNotes: maintenanceNotes ? maintenanceNotes.trim() : null }),
         },
       })
+
+      return NextResponse.json({
+        success: true,
+        message: `Room status updated to ${status.toUpperCase()}`,
+        room: updatedRoom,
+      })
     }
 
-    return NextResponse.json({
-      success: true,
-      message: status === 'maintenance'
-        ? `Room #${targetRoom.roomNumber} status set to Maintenance.`
-        : `Room #${targetRoom.roomNumber} status updated to ${status.toUpperCase()}.`,
-      room: updatedRoom,
-    })
+    return NextResponse.json({ error: 'Invalid action specified' }, { status: 400 })
   } catch (error: any) {
-    console.error('Error in receptionist PATCH handler:', error)
-    return NextResponse.json({ error: error?.message || 'Failed to update room' }, { status: 500 })
+    console.error('Error updating receptionist data:', error)
+    return NextResponse.json({ error: error?.message || 'Failed to update data' }, { status: 500 })
   }
 }

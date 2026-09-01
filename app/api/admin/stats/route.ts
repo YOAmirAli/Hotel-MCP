@@ -36,8 +36,21 @@ export async function GET(request: NextRequest) {
       }),
     ])
 
-    const totalRevenue = revenueResult._sum.totalAmount || 0
+    const totalGrossRevenuePkr = revenueResult._sum.totalAmount || 0
     const occupancyRate = totalRooms > 0 ? Math.round((occupiedRooms / totalRooms) * 100) : 0
+
+    // FINANCIAL CRITERIA & COMMISSION CALCULATIONS:
+    // 1. Admin deducts $1 USD per room upon property registration ($1 USD = PKR 280)
+    const registrationFeeUsd = totalRooms * 1.0
+    const registrationFeePkr = registrationFeeUsd * 280.0
+
+    // 2. Admin earns 2% commission on total guest booking amount
+    const bookingCommissionPkr = Math.round(totalGrossRevenuePkr * 0.02)
+    const bookingCommissionUsd = Number((bookingCommissionPkr / 280.0).toFixed(2))
+
+    // 3. Combined Admin Earnings
+    const totalAdminRevenuePkr = registrationFeePkr + bookingCommissionPkr
+    const totalAdminRevenueUsd = Number((totalAdminRevenuePkr / 280.0).toFixed(2))
 
     return NextResponse.json({
       success: true,
@@ -49,8 +62,18 @@ export async function GET(request: NextRequest) {
         totalRooms,
         occupiedRooms,
         totalBookings,
-        totalRevenue,
+        totalGrossRevenuePkr,
         occupancyRate,
+        financials: {
+          registrationFeeUsd,
+          registrationFeePkr,
+          bookingCommissionPkr,
+          bookingCommissionUsd,
+          totalAdminRevenuePkr,
+          totalAdminRevenueUsd,
+          feePerRoomUsd: 1.0,
+          bookingCommissionPercent: 2.0,
+        },
       },
     })
   } catch (error) {

@@ -26,10 +26,12 @@ const publicPaths = [
   '/api/auth/verify-email',
   '/api/auth/resend-verification',
   '/api/auth/logout',
+  '/api/auth/check-email',
   '/api/hotels',
   '/api/rooms/availability',
   '/api/rooms/featured',
   '/api/bookings',
+  '/api/upload',
 ]
 
 // Role-based route access

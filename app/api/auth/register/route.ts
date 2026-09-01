@@ -16,10 +16,28 @@ export async function POST(request: NextRequest) {
     const { email, password, firstName, lastName, phone, role = 'guest', adminSecurityKey } = parsed.data
 
     const normalizedEmail = email.toLowerCase().trim()
+    let targetEmail = normalizedEmail
 
-    const existing = await prisma.user.findUnique({ where: { email: normalizedEmail } })
-    if (existing) {
-      return errorResponse('An account with this email address is already registered', 409)
+    // Check if account already exists
+    const parts = normalizedEmail.split('@')
+    const roleAliasEmail = parts.length === 2 ? `${parts[0]}+${role}@${parts[1]}` : normalizedEmail
+
+    const existingSameRole = await prisma.user.findFirst({
+      where: {
+        OR: [
+          { email: normalizedEmail, role },
+          { email: roleAliasEmail, role }
+        ]
+      }
+    })
+
+    if (existingSameRole) {
+      return errorResponse(`An account with this email is already registered as a ${role === 'receptionist' ? 'Receptionist' : 'Guest'}.`, 409)
+    }
+
+    const existingPrimary = await prisma.user.findUnique({ where: { email: normalizedEmail } })
+    if (existingPrimary && existingPrimary.role !== role) {
+      targetEmail = roleAliasEmail
     }
 
     // Role-specific validations
@@ -30,15 +48,28 @@ export async function POST(request: NextRequest) {
       )
     }
 
+    let validHotelId: number | null = null
+
     if (role === 'receptionist') {
-      const hotelId = body.hotelId
-      if (!hotelId) {
+      const targetHotelId = Number(body.hotelId)
+      if (!targetHotelId || isNaN(targetHotelId)) {
         return errorResponse('Hotel Selection Required: Please select a registered hotel property.', 400)
+      }
+
+      const existingHotel = await prisma.hotel.findUnique({ where: { id: targetHotelId } })
+      if (!existingHotel) {
+        const firstHotel = await prisma.hotel.findFirst({ orderBy: { id: 'asc' } })
+        if (!firstHotel) {
+          return errorResponse('No active hotel properties found for receptionist assignment. Please register a hotel first.', 400)
+        }
+        validHotelId = firstHotel.id
+      } else {
+        validHotelId = existingHotel.id
       }
 
       const activeReceptionistCount = await prisma.user.count({
         where: {
-          hotelId: Number(hotelId),
+          hotelId: validHotelId,
           role: 'receptionist',
           receptionistStatus: { in: ['approved', 'pending'] },
         },
@@ -55,13 +86,15 @@ export async function POST(request: NextRequest) {
     const hashed = await bcrypt.hash(password, 12)
     const user = await prisma.user.create({
       data: {
-        email: normalizedEmail,
+        email: targetEmail,
         password: hashed,
         firstName: firstName.trim(),
         lastName: lastName.trim(),
         phone: phone || null,
         role,
-        isEmailVerified: false, // All roles require email OTP verification upon registration
+        hotelId: role === 'receptionist' ? validHotelId : null,
+        receptionistStatus: role === 'receptionist' ? 'pending' : null,
+        isEmailVerified: false,
       },
     })
 

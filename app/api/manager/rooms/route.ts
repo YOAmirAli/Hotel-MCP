@@ -4,7 +4,7 @@ import { verifyToken } from '@/lib/auth/jwt'
 
 export async function POST(request: NextRequest) {
   try {
-    const token = request.headers.get('Authorization')?.replace('Bearer ', '')
+    const token = request.headers.get('Authorization')?.replace('Bearer ', '') || request.cookies.get('token')?.value
     if (!token) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     const payload = verifyToken(token)
     if (!payload || !payload.hotelId) return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
@@ -70,6 +70,90 @@ export async function POST(request: NextRequest) {
       },
     })
     return NextResponse.json({ success: true, data: room })
+  } catch (err: any) {
+    return NextResponse.json({ error: err?.message || 'Internal server error' }, { status: 500 })
+  }
+}
+
+export async function PATCH(request: NextRequest) {
+  try {
+    const token = request.headers.get('Authorization')?.replace('Bearer ', '') || request.cookies.get('token')?.value
+    if (!token) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+    const payload = verifyToken(token)
+    if (!payload || !payload.hotelId) return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
+
+    const body = await request.json()
+    const { roomId, status, maintenanceNotes, roomNumber, floor } = body
+
+    if (!roomId) {
+      return NextResponse.json({ error: 'Room ID is required' }, { status: 400 })
+    }
+
+    const room = await prisma.room.findUnique({
+      where: { id: Number(roomId) },
+      include: { roomType: true },
+    })
+
+    if (!room || room.roomType.hotelId !== payload.hotelId) {
+      return NextResponse.json({ error: 'Room not found or unauthorized' }, { status: 404 })
+    }
+
+    const updateData: any = {}
+    if (status) updateData.status = status
+    if (maintenanceNotes !== undefined) updateData.maintenanceNotes = maintenanceNotes
+    if (roomNumber) updateData.roomNumber = roomNumber
+    if (floor) updateData.floor = Number(floor)
+
+    const updated = await prisma.room.update({
+      where: { id: room.id },
+      data: updateData,
+    })
+
+    return NextResponse.json({
+      success: true,
+      message: `Room #${updated.roomNumber} updated successfully to "${updated.status}"!`,
+      room: updated,
+    })
+  } catch (err: any) {
+    return NextResponse.json({ error: err?.message || 'Internal server error' }, { status: 500 })
+  }
+}
+
+export async function DELETE(request: NextRequest) {
+  try {
+    const token = request.headers.get('Authorization')?.replace('Bearer ', '') || request.cookies.get('token')?.value
+    if (!token) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+    const payload = verifyToken(token)
+    if (!payload || !payload.hotelId) return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
+
+    const { searchParams } = new URL(request.url)
+    const roomId = searchParams.get('id')
+
+    if (!roomId) {
+      return NextResponse.json({ error: 'Room ID is required' }, { status: 400 })
+    }
+
+    const room = await prisma.room.findUnique({
+      where: { id: Number(roomId) },
+      include: { roomType: true, bookings: { where: { status: 'checked_in' } } },
+    })
+
+    if (!room || room.roomType.hotelId !== payload.hotelId) {
+      return NextResponse.json({ error: 'Room not found or unauthorized' }, { status: 404 })
+    }
+
+    if (room.bookings.length > 0) {
+      return NextResponse.json({ error: 'Cannot delete room with active occupied guest stay.' }, { status: 400 })
+    }
+
+    await prisma.room.delete({
+      where: { id: room.id },
+    })
+
+    return NextResponse.json({
+      success: true,
+      message: `Room #${room.roomNumber} has been removed from inventory.`,
+    })
   } catch (err: any) {
     return NextResponse.json({ error: err?.message || 'Internal server error' }, { status: 500 })
   }

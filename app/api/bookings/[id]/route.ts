@@ -7,7 +7,7 @@ export async function GET(
 ) {
   try {
     const { id } = await params
-    const bookingId = parseInt(id)
+    const bookingId = parseInt(id, 10)
     if (isNaN(bookingId)) {
       return NextResponse.json({ error: 'Invalid booking ID' }, { status: 400 })
     }
@@ -37,4 +37,20 @@ export async function GET(
     console.error('Fetch booking error:', error)
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 })
   }
+}
+
+export async function PATCH(
+  request: NextRequest,
+  { params }: { params: Promise<{ id: string }> }
+) {
+  const { POST } = await import('./cancel/route')
+  return POST(request, { params })
+}
+
+export async function DELETE(
+  request: NextRequest,
+  { params }: { params: Promise<{ id: string }> }
+) {
+  const { POST } = await import('./cancel/route')
+  return POST(request, { params })
 }

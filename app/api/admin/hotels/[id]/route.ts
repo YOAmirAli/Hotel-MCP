@@ -404,31 +404,44 @@ export async function DELETE(
       ? `${hotel.registration.managerFirstName} ${hotel.registration.managerLastName}`.trim()
       : 'Hotel Manager'
 
-    // Delete in cascade
-    const roomTypeIds = hotel.roomTypes.map((rt) => rt.id)
-    const roomIds = hotel.roomTypes.flatMap((rt) => rt.rooms.map((r) => r.id))
+    // Update property and registration status to 'removed' so manager can file appeal claim
+    await prisma.hotel.update({
+      where: { id: hotelId },
+      data: { status: 'removed' },
+    })
 
-    if (roomIds.length > 0) {
-      await prisma.booking.deleteMany({ where: { roomId: { in: roomIds } } })
-      await prisma.room.deleteMany({ where: { id: { in: roomIds } } })
-    }
-    if (roomTypeIds.length > 0) {
-      await prisma.roomType.deleteMany({ where: { id: { in: roomTypeIds } } })
+    if (hotel.registrationId) {
+      await prisma.hotelRegistration.update({
+        where: { id: hotel.registrationId },
+        data: {
+          status: 'removed',
+          adminNotes: 'Property removed by Higher Authority (System Admin). Manager may request re-approval or file appeal claim.',
+        },
+      })
+    } else {
+      await prisma.hotelRegistration.updateMany({
+        where: { hotelId },
+        data: {
+          status: 'removed',
+          adminNotes: 'Property removed by Higher Authority (System Admin). Manager may request re-approval or file appeal claim.',
+        },
+      })
     }
 
-    await prisma.foodItem.deleteMany({ where: { hotelId } })
-    await prisma.hotelRegistration.deleteMany({ where: { hotelId } })
-    await prisma.user.updateMany({ where: { hotelId }, data: { hotelId: null } })
-    await prisma.hotel.delete({ where: { id: hotelId } })
+    // Set receptionist status to hotel_removed
+    await prisma.user.updateMany({
+      where: { hotelId, role: 'receptionist' },
+      data: { receptionistStatus: 'hotel_removed' },
+    })
 
     // Send email notification to Manager
-    sendManagerHotelRemovalNotification(managerEmail, hotel.name, managerName).catch((err) =>
+    sendManagerHotelRemovalNotification(managerEmail, hotel.name, managerName, 'Hotel has been removed by Higher Authority (System Admin). You may log in to your Manager Console to request re-approval or file an appeal claim.').catch((err) =>
       console.error('Failed sending hotel removal email to manager:', err)
     )
 
     return NextResponse.json({
       success: true,
-      message: `Hotel "${hotel.name}" removed successfully. Notification sent to manager (${managerEmail}).`,
+      message: `Hotel "${hotel.name}" marked as removed by Higher Authority. Manager (${managerEmail}) notified with appeal options.`,
     })
   } catch (error: any) {
     console.error('Hotel DELETE error:', error)

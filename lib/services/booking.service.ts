@@ -104,6 +104,8 @@ export class BookingService {
     bookerName?: string
     bookerUserId?: number
     bookerRole?: string
+    requestedDiscount?: number
+    discountReason?: string
   }) {
     const {
       guestEmail,
@@ -120,6 +122,8 @@ export class BookingService {
       bookerName,
       bookerUserId,
       bookerRole,
+      requestedDiscount,
+      discountReason,
     } = data
 
     if (checkIn >= checkOut) {
@@ -193,6 +197,12 @@ export class BookingService {
         notes: isExecutiveOrStaff
           ? `[Executive / Staff Privilege: 100% Complimentary Stay (PKR 0)] ${bookingComment || ''}`
           : bookingComment || null,
+        discountRequest: requestedDiscount ? {
+          requestedPercentage: requestedDiscount,
+          reason: discountReason || 'Special stay discount request',
+          status: 'pending',
+          requestedAt: new Date().toISOString(),
+        } : null,
       }
 
       let guest = await tx.guest.findUnique({
@@ -297,6 +307,27 @@ export class BookingService {
         paymentIntentId,
       }
     })
+
+    // Automatically dispatch room details email notification to the guest
+    try {
+      const { sendBookingConfirmationEmail } = await import('@/lib/email/verification')
+      await sendBookingConfirmationEmail({
+        bookingId: result.booking.id,
+        guestEmail,
+        guestName: `${result.booking.guest.firstName} ${result.booking.guest.lastName}`,
+        hotelName: result.booking.room.roomType.hotel.name,
+        hotelCity: result.booking.room.roomType.hotel.city || 'Pakistan',
+        hotelAddress: result.booking.room.roomType.hotel.address || '',
+        roomNumber: result.booking.room.roomNumber,
+        roomTypeName: result.booking.room.roomType.name,
+        checkIn: checkIn.toISOString().split('T')[0],
+        checkOut: checkOut.toISOString().split('T')[0],
+        totalAmount: result.booking.totalAmount,
+        paymentStatus: result.booking.paymentStatus,
+      })
+    } catch (emailError) {
+      console.error('Automatic room details email dispatch failed:', emailError)
+    }
 
     // Send WhatsApp confirmation
     try {

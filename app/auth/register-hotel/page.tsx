@@ -3,6 +3,8 @@
 import { useState } from 'react'
 import { useRouter } from 'next/navigation'
 import Link from 'next/link'
+import ImageUpload from '@/components/ui/ImageUpload'
+import { standardizeHotelAddress } from '@/lib/utils/addressFormatter'
 
 interface RoomTypeForm {
   name: string
@@ -36,6 +38,71 @@ export default function RegisterHotelWizardPage() {
     password: '',
     confirmPassword: '',
   })
+
+  const [showManagerPassword, setShowManagerPassword] = useState(false)
+  const [showManagerConfirmPassword, setShowManagerConfirmPassword] = useState(false)
+  const [showRecPasswords, setShowRecPasswords] = useState<{ [index: number]: boolean }>({})
+
+  // Optional Receptionists
+  const [receptionists, setReceptionists] = useState<{
+    firstName: string
+    lastName: string
+    email: string
+    phone: string
+    password: string
+    emailError?: string
+  }[]>([])
+
+  const handleAddReceptionist = () => {
+    setReceptionists([
+      ...receptionists,
+      { firstName: '', lastName: '', email: '', phone: '', password: 'Password123!', emailError: '' },
+    ])
+  }
+
+  const handleRemoveReceptionist = (index: number) => {
+    setReceptionists(receptionists.filter((_, idx) => idx !== index))
+  }
+
+  const handleUpdateReceptionist = (index: number, field: string, value: string) => {
+    const updated = [...receptionists]
+    ;(updated[index] as any)[field] = value
+
+    if (field === 'email') {
+      const emailTrim = value.trim()
+      const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
+      if (emailTrim && !emailRegex.test(emailTrim)) {
+        updated[index].emailError = 'Invalid email address. Please enter a valid email address.'
+      } else {
+        updated[index].emailError = ''
+      }
+    }
+    setReceptionists(updated)
+  }
+
+  const handleBlurReceptionistEmail = async (index: number) => {
+    const rec = receptionists[index]
+    if (!rec || !rec.email.trim()) return
+    const emailTrim = rec.email.trim()
+    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
+    if (!emailRegex.test(emailTrim)) {
+      const updated = [...receptionists]
+      updated[index].emailError = 'Invalid email address. Please enter a valid email address.'
+      setReceptionists(updated)
+      return
+    }
+    try {
+      const res = await fetch(`/api/auth/check-email?email=${encodeURIComponent(emailTrim)}`)
+      const data = await res.json()
+      const updated = [...receptionists]
+      if (data.exists) {
+        updated[index].emailError = `This email address (${emailTrim}) is already registered.`
+      } else {
+        updated[index].emailError = ''
+      }
+      setReceptionists(updated)
+    } catch (e) {}
+  }
 
   // Step 2: Hotel & Building (One-time floor & room limits setup)
   const [hotelForm, setHotelForm] = useState({
@@ -203,11 +270,11 @@ export default function RegisterHotelWizardPage() {
   }
 
   // Step Validation
-  const validateStep = (step: number) => {
+  const validateStep = async (step: number): Promise<boolean> => {
     setError('')
     if (step === 1) {
-      if (!managerForm.firstName || !managerForm.lastName || !managerForm.email || !managerForm.password) {
-        setError('Please fill in all required manager details.')
+      if (!managerForm.firstName || !managerForm.lastName || !managerForm.email || !managerForm.password || !hotelForm.name.trim()) {
+        setError('Please fill in all required manager and hotel details (including Hotel Property Name).')
         return false
       }
       if (managerForm.password.length < 6) {
@@ -217,6 +284,18 @@ export default function RegisterHotelWizardPage() {
       if (managerForm.password !== managerForm.confirmPassword) {
         setError('Passwords do not match.')
         return false
+      }
+
+      // STEP 1 REAL-TIME EMAIL UNIQUENESS CHECK
+      try {
+        const checkRes = await fetch(`/api/auth/check-email?email=${encodeURIComponent(managerForm.email.trim())}`)
+        const checkData = await checkRes.json()
+        if (checkData.exists) {
+          setError(checkData.reason || `This email address (${managerForm.email}) is already registered. Please log in or use a different email address.`)
+          return false
+        }
+      } catch {
+        // Continue if network fails
       }
     } else if (step === 2) {
       if (!hotelForm.name.trim()) {
@@ -232,12 +311,22 @@ export default function RegisterHotelWizardPage() {
         setError('Please add at least one room category.')
         return false
       }
+
+      // STEP 3 ROOM CAPACITY VALIDATION
+      const totalUnits = roomTypes.reduce((sum, rt) => sum + (Number(rt.roomCount) || 0), 0)
+      const totalCapacity = Number(hotelForm.totalRoomsCapacity) || 0
+
+      if (totalUnits > totalCapacity) {
+        setError(`Total category room units (${totalUnits}) cannot exceed the total building room capacity (${totalCapacity} rooms). Please reduce room category units or increase building capacity.`)
+        return false
+      }
     }
     return true
   }
 
-  const nextStep = () => {
-    if (validateStep(currentStep)) {
+  const nextStep = async () => {
+    const isValid = await validateStep(currentStep)
+    if (isValid) {
       setCurrentStep((prev) => Math.min(prev + 1, 5))
       window.scrollTo({ top: 0, behavior: 'smooth' })
     }
@@ -261,6 +350,8 @@ export default function RegisterHotelWizardPage() {
         managerEmail: managerForm.email,
         managerPhone: managerForm.phone,
         password: managerForm.password,
+
+        receptionists: receptionists.filter((r) => r.firstName.trim() && r.email.trim() && r.password.trim()),
 
         hotelName: hotelForm.name,
         description: hotelForm.description,
@@ -309,7 +400,7 @@ export default function RegisterHotelWizardPage() {
         }
         if (data.token) {
           localStorage.setItem('token', data.token)
-          document.cookie = `token=${data.token}; path=/; max-age=604800`
+          document.cookie = `token=${data.token}; path=/; max-age=2592000; SameSite=Lax`
           setSuccess(true)
           setTimeout(() => {
             router.push('/manager')
@@ -445,51 +536,208 @@ export default function RegisterHotelWizardPage() {
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               <div>
-                <label className="block text-xs font-bold text-gray-700 uppercase mb-1">Manager Login Email *</label>
+                <label className="block text-xs font-bold text-gray-700 uppercase mb-1">Hotel Property Name *</label>
                 <input
-                  type="email"
-                  value={managerForm.email}
-                  onChange={(e) => setManagerForm({ ...managerForm, email: e.target.value })}
-                  placeholder="manager@yourhotel.com"
-                  className="w-full p-2.5 bg-gray-50 border border-gray-300 rounded-lg text-sm"
+                  type="text"
+                  value={hotelForm.name}
+                  onChange={(e) => setHotelForm({ ...hotelForm, name: e.target.value })}
+                  placeholder="e.g. LuxeStay Grand Hotel"
+                  className="w-full p-2.5 bg-gray-50 border border-gray-300 rounded-lg text-sm font-semibold"
                   required
                 />
               </div>
+
               <div>
-                <label className="block text-xs font-bold text-gray-700 uppercase mb-1">Manager Phone</label>
+                <label className="block text-xs font-bold text-gray-700 uppercase mb-1">Manager Login Email (Hotel Email) *</label>
                 <input
-                  type="tel"
-                  value={managerForm.phone}
-                  onChange={(e) => setManagerForm({ ...managerForm, phone: e.target.value })}
-                  placeholder="+92 300 1234567"
-                  className="w-full p-2.5 bg-gray-50 border border-gray-300 rounded-lg text-sm"
+                  type="email"
+                  value={managerForm.email}
+                  onChange={(e) => {
+                    const val = e.target.value
+                    setManagerForm({ ...managerForm, email: val })
+                    setHotelForm((prev) => ({ ...prev, email: val }))
+                  }}
+                  onBlur={async () => {
+                    if (managerForm.email.trim()) {
+                      try {
+                        const res = await fetch(`/api/auth/check-email?email=${encodeURIComponent(managerForm.email.trim())}`)
+                        const data = await res.json()
+                        if (data.exists) {
+                          setError(data.reason || `This email address (${managerForm.email}) is already registered. Please log in or use a different email.`)
+                        } else {
+                          setError('')
+                        }
+                      } catch (err) {}
+                    }
+                  }}
+                  placeholder="manager@yourhotel.com"
+                  className="w-full p-2.5 bg-gray-50 border border-gray-300 rounded-lg text-sm font-semibold"
+                  required
                 />
               </div>
+            </div>
+
+            <div>
+              <label className="block text-xs font-bold text-gray-700 uppercase mb-1">Manager Phone</label>
+              <input
+                type="tel"
+                value={managerForm.phone}
+                onChange={(e) => setManagerForm({ ...managerForm, phone: e.target.value })}
+                placeholder="+92 300 1234567"
+                className="w-full p-2.5 bg-gray-50 border border-gray-300 rounded-lg text-sm"
+              />
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-2 border-t">
               <div>
                 <label className="block text-xs font-bold text-gray-700 uppercase mb-1">Password * (Min 6 chars)</label>
-                <input
-                  type="password"
-                  value={managerForm.password}
-                  onChange={(e) => setManagerForm({ ...managerForm, password: e.target.value })}
-                  placeholder="••••••••"
-                  className="w-full p-2.5 bg-gray-50 border border-gray-300 rounded-lg text-sm"
-                  required
-                />
+                <div className="relative">
+                  <input
+                    type={showManagerPassword ? 'text' : 'password'}
+                    value={managerForm.password}
+                    onChange={(e) => setManagerForm({ ...managerForm, password: e.target.value })}
+                    placeholder="••••••••"
+                    className="w-full p-2.5 pr-10 bg-gray-50 border border-gray-300 rounded-lg text-sm"
+                    required
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowManagerPassword(!showManagerPassword)}
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-gray-500 hover:text-gray-800 text-xs font-bold p-1 cursor-pointer select-none"
+                    title={showManagerPassword ? "Hide password" : "Show password"}
+                  >
+                    {showManagerPassword ? '👁️' : '🙈'}
+                  </button>
+                </div>
               </div>
               <div>
                 <label className="block text-xs font-bold text-gray-700 uppercase mb-1">Confirm Password *</label>
-                <input
-                  type="password"
-                  value={managerForm.confirmPassword}
-                  onChange={(e) => setManagerForm({ ...managerForm, confirmPassword: e.target.value })}
-                  placeholder="••••••••"
-                  className="w-full p-2.5 bg-gray-50 border border-gray-300 rounded-lg text-sm"
-                  required
-                />
+                <div className="relative">
+                  <input
+                    type={showManagerConfirmPassword ? 'text' : 'password'}
+                    value={managerForm.confirmPassword}
+                    onChange={(e) => setManagerForm({ ...managerForm, confirmPassword: e.target.value })}
+                    placeholder="••••••••"
+                    className="w-full p-2.5 pr-10 bg-gray-50 border border-gray-300 rounded-lg text-sm"
+                    required
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowManagerConfirmPassword(!showManagerConfirmPassword)}
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-gray-500 hover:text-gray-800 text-xs font-bold p-1 cursor-pointer select-none"
+                    title={showManagerConfirmPassword ? "Hide password" : "Show password"}
+                  >
+                    {showManagerConfirmPassword ? '👁️' : '🙈'}
+                  </button>
+                </div>
               </div>
+            </div>
+
+            {/* OPTIONAL RECEPTIONISTS SECTION */}
+            <div className="pt-4 border-t space-y-4">
+              <div className="flex items-center justify-between">
+                <div>
+                  <h3 className="text-xs font-bold text-gray-900 uppercase">
+                    Front Desk Receptionist Staff (Optional)
+                  </h3>
+                  <p className="text-[11px] text-gray-500">
+                    Add initial receptionist staff now, or leave empty and invite staff later from your Manager Console.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={handleAddReceptionist}
+                  className="px-3 py-1.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-300 font-bold text-xs rounded-lg transition-all cursor-pointer"
+                >
+                  + Add Receptionist
+                </button>
+              </div>
+
+              {receptionists.length > 0 && (
+                <div className="space-y-3">
+                  {receptionists.map((rec, idx) => (
+                    <div key={idx} className="p-3.5 bg-slate-50 border border-slate-200 rounded-xl space-y-2.5">
+                      <div className="flex items-center justify-between">
+                        <span className="text-[11px] font-bold text-slate-700 uppercase">
+                          Receptionist #{idx + 1}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => handleRemoveReceptionist(idx)}
+                          className="text-[11px] text-rose-600 font-bold hover:underline cursor-pointer"
+                        >
+                          Remove
+                        </button>
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-2.5 text-xs">
+                        <div>
+                          <label className="block font-semibold text-slate-600 mb-1">First Name *</label>
+                          <input
+                            type="text"
+                            value={rec.firstName}
+                            onChange={(e) => handleUpdateReceptionist(idx, 'firstName', e.target.value)}
+                            placeholder="e.g. Tariq"
+                            className="w-full p-2 bg-white border border-slate-300 rounded-lg"
+                          />
+                        </div>
+
+                        <div>
+                          <label className="block font-semibold text-slate-600 mb-1">Last Name *</label>
+                          <input
+                            type="text"
+                            value={rec.lastName}
+                            onChange={(e) => handleUpdateReceptionist(idx, 'lastName', e.target.value)}
+                            placeholder="e.g. Khan"
+                            className="w-full p-2 bg-white border border-slate-300 rounded-lg"
+                          />
+                        </div>
+
+                        <div>
+                          <label className="block font-semibold text-slate-600 mb-1">Email *</label>
+                          <input
+                            type="email"
+                            value={rec.email}
+                            onChange={(e) => handleUpdateReceptionist(idx, 'email', e.target.value)}
+                            onBlur={() => handleBlurReceptionistEmail(idx)}
+                            placeholder="receptionist@hotel.com"
+                            className={`w-full p-2 bg-white border rounded-lg ${
+                              rec.emailError ? 'border-rose-500 bg-rose-50/50 text-rose-950 font-semibold' : 'border-slate-300'
+                            }`}
+                          />
+                          {rec.emailError && (
+                            <p className="text-[10px] font-bold text-rose-600 mt-1 flex items-center gap-1">
+                              <span>⚠</span>
+                              <span>{rec.emailError}</span>
+                            </p>
+                          )}
+                        </div>
+
+                        <div>
+                          <label className="block font-semibold text-slate-600 mb-1">Password *</label>
+                          <div className="relative">
+                            <input
+                              type={showRecPasswords[idx] ? 'text' : 'password'}
+                              value={rec.password}
+                              onChange={(e) => handleUpdateReceptionist(idx, 'password', e.target.value)}
+                              placeholder="••••••••"
+                              className="w-full p-2 pr-9 bg-white border border-slate-300 rounded-lg text-sm"
+                            />
+                            <button
+                              type="button"
+                              onClick={() => setShowRecPasswords({ ...showRecPasswords, [idx]: !showRecPasswords[idx] })}
+                              className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-500 hover:text-slate-800 text-xs font-bold p-1 cursor-pointer select-none"
+                              title={showRecPasswords[idx] ? "Hide password" : "Show password"}
+                            >
+                              {showRecPasswords[idx] ? '👁️' : '🙈'}
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
           </div>
         )}
@@ -539,14 +787,23 @@ export default function RegisterHotelWizardPage() {
             </div>
 
             <div>
-              <label className="block text-xs font-bold text-gray-700 uppercase mb-1">Full Street Address</label>
+              <label className="block text-xs font-bold text-gray-700 uppercase mb-1">Full Street Address *</label>
               <input
                 type="text"
                 value={hotelForm.address}
                 onChange={(e) => setHotelForm({ ...hotelForm, address: e.target.value })}
-                placeholder="Sector F-6/2, Club Road, Islamabad"
-                className="w-full p-2.5 bg-gray-50 border border-gray-300 rounded-lg text-sm"
+                onBlur={() => {
+                  if (hotelForm.address) {
+                    const formatted = standardizeHotelAddress(hotelForm.address, hotelForm.city, hotelForm.country)
+                    setHotelForm({ ...hotelForm, address: formatted })
+                  }
+                }}
+                placeholder="e.g. Plot 14, Street 5, F-7/2, Islamabad, Pakistan"
+                className="w-full p-2.5 bg-gray-50 border border-gray-300 rounded-lg text-sm font-medium"
               />
+              <p className="text-[11px] text-emerald-700 font-semibold mt-1">
+                📍 Standard Format: <code>Plot [Number], Street [Number], Sector/Area, City, Country</code> (auto-formatted on blur)
+              </p>
             </div>
 
             {/* PREDEFINED BUILDING LAYOUT & ONE-TIME FLOOR ROOM LIMITS */}
@@ -730,13 +987,11 @@ export default function RegisterHotelWizardPage() {
             </div>
 
             <div>
-              <label className="block text-xs font-bold text-gray-700 uppercase mb-1">Main Cover Photo URL</label>
-              <input
-                type="text"
+              <ImageUpload
+                label="Main Cover Photo (Enter URL or choose image from computer/local system)"
+                folder="hotels"
                 value={hotelForm.imageUrl}
-                onChange={(e) => setHotelForm({ ...hotelForm, imageUrl: e.target.value })}
-                placeholder="https://..."
-                className="w-full p-2.5 bg-gray-50 border border-gray-300 rounded-lg text-sm font-mono text-xs"
+                onChange={(url) => setHotelForm({ ...hotelForm, imageUrl: url })}
               />
             </div>
 
@@ -789,6 +1044,39 @@ export default function RegisterHotelWizardPage() {
                 + Add Category
               </button>
             </div>
+
+            {/* LIVE BUILDING ROOM CAPACITY INDICATOR BANNER */}
+            {(() => {
+              const allocatedUnits = roomTypes.reduce((sum, rt) => sum + (Number(rt.roomCount) || 0), 0)
+              const maxCapacity = Number(hotelForm.totalRoomsCapacity) || 0
+              const isOverLimit = allocatedUnits > maxCapacity
+
+              return (
+                <div
+                  className={`p-4 rounded-xl border text-xs font-bold flex flex-col sm:flex-row sm:items-center justify-between gap-2 transition-all ${
+                    isOverLimit
+                      ? 'bg-rose-50 border-rose-300 text-rose-900'
+                      : 'bg-emerald-50 border-emerald-300 text-emerald-950'
+                  }`}
+                >
+                  <div className="flex items-center gap-2">
+                    <span>{isOverLimit ? '⚠️ Exceeding Capacity!' : '🏢 Building Capacity Check:'}</span>
+                    <span>
+                      {isOverLimit
+                        ? `Total category room units (${allocatedUnits}) exceeds total building room capacity (${maxCapacity} rooms).`
+                        : `Building capacity is set to ${maxCapacity} maximum rooms.`}
+                    </span>
+                  </div>
+                  <span
+                    className={`px-3 py-1 rounded-full text-xs font-black shrink-0 ${
+                      isOverLimit ? 'bg-rose-200 text-rose-900' : 'bg-emerald-200 text-emerald-950'
+                    }`}
+                  >
+                    Allocated: {allocatedUnits} / {maxCapacity} Units
+                  </span>
+                </div>
+              )
+            })()}
 
             <div className="space-y-4">
               {roomTypes.map((rt, idx) => (
@@ -862,13 +1150,11 @@ export default function RegisterHotelWizardPage() {
                   </div>
 
                   <div>
-                    <label className="block font-bold text-gray-700 text-xs mb-1">Room Photo URL</label>
-                    <input
-                      type="text"
-                      value={rt.imageUrl}
-                      onChange={(e) => handleUpdateRoomType(idx, 'imageUrl', e.target.value)}
-                      placeholder="https://..."
-                      className="w-full p-2 bg-white border border-gray-300 rounded text-xs font-mono"
+                    <ImageUpload
+                      label="Room Category Photo (Choose image from computer/local system)"
+                      folder="rooms"
+                      existingImage={rt.imageUrl}
+                      onUpload={(url) => handleUpdateRoomType(idx, 'imageUrl', url)}
                     />
                   </div>
                 </div>
@@ -1019,6 +1305,15 @@ export default function RegisterHotelWizardPage() {
                             className="w-full p-2 bg-white border border-gray-300 rounded focus:ring-2 focus:ring-emerald-500 outline-none"
                           />
                         </div>
+
+                        <div>
+                          <ImageUpload
+                            label="Dish Photo (Enter URL or choose image from computer/local system)"
+                            folder="food"
+                            value={dish.imageUrl}
+                            onChange={(url) => handleUpdateFoodItem(idx, 'imageUrl', url)}
+                          />
+                        </div>
                       </div>
                     ))}
                   </div>
@@ -1071,6 +1366,23 @@ export default function RegisterHotelWizardPage() {
                 <p><strong>Dining Facilities:</strong> {hasDining ? diningFacilities.join(', ') : 'Not Offered'}</p>
                 <p><strong>Menu Dishes:</strong> {hasDining ? `${foodItems.length} dishes configured` : 'None'}</p>
               </div>
+
+              {/* RECEPTIONISTS SUMMARY */}
+              <div className="p-4 bg-gray-50 border border-gray-200 rounded-xl space-y-1.5 md:col-span-2">
+                <span className="font-bold uppercase text-emerald-700">👩‍💼 Front Desk Receptionist Staff</span>
+                <p><strong>Configured Staff:</strong> {receptionists.length > 0 ? `${receptionists.length} receptionists added` : 'None (Optional - can be added later)'}</p>
+              </div>
+            </div>
+
+            {/* PENDING ADMIN APPROVAL NOTICE */}
+            <div className="p-4 bg-amber-50 border border-amber-300 rounded-2xl text-xs space-y-1 text-amber-950">
+              <p className="font-bold flex items-center gap-1.5">
+                <span>⏳</span>
+                <span>Property Registration Admin Review Notice</span>
+              </p>
+              <p className="text-amber-900 leading-relaxed">
+                Upon submitting this form, your property registration will be sent to <strong>System Administrator (amirayub011@gmail.com)</strong> for review. Your property status will be set to <strong>Pending Admin Approval</strong> until approved. Once approved by the Administrator, you will receive an automated confirmation email.
+              </p>
             </div>
           </div>
         )}
@@ -1107,9 +1419,9 @@ export default function RegisterHotelWizardPage() {
               type="button"
               onClick={handleSubmit}
               disabled={loading}
-              className="px-8 py-3 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs uppercase tracking-wider rounded-xl shadow-md transition-all"
+              className="px-8 py-3 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs uppercase tracking-wider rounded-xl shadow-md transition-all cursor-pointer"
             >
-              {loading ? 'Activating Hotel...' : '🚀 Activate Hotel & Launch Dashboard'}
+              {loading ? 'Submitting Registration...' : '🚀 Submit Hotel Registration for Admin Approval'}
             </button>
           )}
         </div>

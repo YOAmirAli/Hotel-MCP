@@ -69,6 +69,20 @@ const registerHotelWizardSchema = z.object({
   // Spa & Wellness facilities (optional/deprecated)
   hasSpa: z.boolean().optional().default(false),
   spaServices: z.array(z.string()).optional().default([]),
+
+  // Optional Receptionists array during hotel registration
+  receptionists: z
+    .array(
+      z.object({
+        firstName: z.string().min(1),
+        lastName: z.string().min(1),
+        email: z.string().email(),
+        phone: z.string().optional(),
+        password: z.string().min(6),
+      })
+    )
+    .optional()
+    .default([]),
 })
 
 export async function POST(request: NextRequest) {
@@ -188,6 +202,29 @@ export async function POST(request: NextRequest) {
         data: { hotelId: hotel.id },
       })
 
+      // Create optional receptionists if provided during registration
+      if (Array.isArray(data.receptionists) && data.receptionists.length > 0) {
+        for (const rec of data.receptionists) {
+          const recEmail = rec.email.toLowerCase().trim()
+          const existingRec = await tx.user.findUnique({ where: { email: recEmail } })
+          if (!existingRec) {
+            await tx.user.create({
+              data: {
+                email: recEmail,
+                password: hashPassword(rec.password),
+                firstName: rec.firstName.trim(),
+                lastName: rec.lastName.trim(),
+                phone: rec.phone || null,
+                role: 'receptionist',
+                hotelId: hotel.id,
+                receptionistStatus: 'approved',
+                isEmailVerified: true,
+              },
+            })
+          }
+        }
+      }
+
       // 3. Create Initial Room Categories and sample Room Units
       const roomTypesData =
         data.roomTypes && data.roomTypes.length > 0
@@ -210,6 +247,35 @@ export async function POST(request: NextRequest) {
             ]
 
       let totalCreatedRooms = 0
+      const usedRoomNumbers = new Set<string>()
+
+      const getUniqueRoomNumber = async (baseRaw: string): Promise<string> => {
+        let base = baseRaw.trim()
+        if (base.length > 7) {
+          base = base.substring(0, 7)
+        }
+        let candidate = base
+        let counter = 1
+
+        while (usedRoomNumbers.has(candidate)) {
+          const suffix = `${counter}`
+          const maxBaseLen = 10 - suffix.length
+          candidate = `${base.substring(0, maxBaseLen)}${suffix}`
+          counter++
+        }
+
+        let dbExists = await tx.room.findUnique({ where: { roomNumber: candidate } })
+        while (dbExists) {
+          const suffix = `${counter}`
+          const maxBaseLen = 10 - suffix.length
+          candidate = `${base.substring(0, maxBaseLen)}${suffix}`
+          counter++
+          dbExists = await tx.room.findUnique({ where: { roomNumber: candidate } })
+        }
+
+        usedRoomNumbers.add(candidate)
+        return candidate
+      }
 
       for (let rtIndex = 0; rtIndex < roomTypesData.length; rtIndex++) {
         const rt = roomTypesData[rtIndex]
@@ -227,10 +293,13 @@ export async function POST(request: NextRequest) {
         // If custom room list provided
         const customRooms = 'rooms' in rt && Array.isArray(rt.rooms) ? rt.rooms : undefined
         if (customRooms && customRooms.length > 0) {
-          for (const r of customRooms) {
+          for (let rIdx = 0; rIdx < customRooms.length; rIdx++) {
+            const r = customRooms[rIdx]
             // Respect predefined capacity
             if (totalCreatedRooms >= totalPredefinedRooms) break
-            const safeRoomNumber = `${hotel.id}-${r.roomNumber}`
+            const rawNum = String(r.roomNumber || `${rIdx + 1}`).replace(/[^a-zA-Z0-9-]/g, '')
+            const baseRoomNum = `${hotel.id}-${rawNum}`
+            const safeRoomNumber = await getUniqueRoomNumber(baseRoomNum)
             await tx.room.create({
               data: {
                 roomTypeId: createdRoomType.id,
@@ -244,15 +313,15 @@ export async function POST(request: NextRequest) {
         } else {
           // Auto generate initial room units spread across floors
           const count = Number(rt.roomCount) || 2
-          const prefix = rt.name.substring(0, 2).toUpperCase()
           for (let i = 1; i <= count; i++) {
             if (totalCreatedRooms >= totalPredefinedRooms) break
             const floor = ((i - 1) % (data.totalFloors || 2)) + 1
-            const roomNumber = `${hotel.id}-${prefix}${floor}0${i}`
+            const baseRoomNum = `${hotel.id}-${rtIndex + 1}${floor}0${i}`
+            const safeRoomNumber = await getUniqueRoomNumber(baseRoomNum)
             await tx.room.create({
               data: {
                 roomTypeId: createdRoomType.id,
-                roomNumber,
+                roomNumber: safeRoomNumber,
                 floor,
                 status: 'available',
               },
@@ -290,10 +359,47 @@ export async function POST(request: NextRequest) {
         })
       }
 
+      // 5. Create Receptionists if provided
+      if (data.receptionists && data.receptionists.length > 0) {
+        for (const rec of data.receptionists) {
+          const recEmail = rec.email.toLowerCase().trim()
+          const existingUser = await tx.user.findUnique({ where: { email: recEmail } })
+          if (!existingUser) {
+            await tx.user.create({
+              data: {
+                email: recEmail,
+                password: hashPassword(rec.password || 'Password123!'),
+                firstName: rec.firstName.trim(),
+                lastName: rec.lastName.trim(),
+                phone: rec.phone ? rec.phone.trim() : null,
+                role: 'receptionist',
+                hotelId: hotel.id,
+                receptionistStatus: 'approved',
+                isEmailVerified: true,
+              },
+            })
+          }
+        }
+      }
+
       return { managerUser, hotel }
     })
 
-    // 5. Send Email Verification OTP for Manager
+    // 5. Send Welcome Emails to Created Receptionists
+    if (data.receptionists && data.receptionists.length > 0) {
+      const { sendReceptionistWelcomeEmail } = await import('@/lib/email/verification')
+      for (const rec of data.receptionists) {
+        sendReceptionistWelcomeEmail({
+          receptionistEmail: rec.email.toLowerCase().trim(),
+          receptionistName: `${rec.firstName} ${rec.lastName}`,
+          hotelName: result.hotel.name,
+          managerName: `${result.managerUser.firstName} ${result.managerUser.lastName}`,
+          password: rec.password,
+        }).catch((err) => console.error('Failed to send receptionist welcome email:', err))
+      }
+    }
+
+    // 6. Send Email Verification OTP for Manager
     const { createAndSendVerificationOtp, sendAdminHotelRegistrationNotification } = await import('@/lib/email/verification')
     const { otp } = await createAndSendVerificationOtp(
       result.managerUser.email,

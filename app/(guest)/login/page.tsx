@@ -3,77 +3,10 @@
 import { useState, useEffect, Suspense } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
 import Link from 'next/link'
-import Image from 'next/image'
-
-type RoleType = 'guest' | 'hotel_manager' | 'receptionist' | 'admin'
-
-interface RoleConfig {
-  id: RoleType
-  label: string
-  shortLabel: string
-  icon: string
-  badge: string
-  description: string
-  demoEmail: string
-  demoPass: string
-  defaultPlaceholder: string
-}
-
-const ROLES: RoleConfig[] = [
-  {
-    id: 'guest',
-    label: 'Guest / Traveler',
-    shortLabel: 'Guest',
-    icon: 'person',
-    badge: 'Guest Sanctuary',
-    description: 'Explore luxury properties, reserve handcrafted suites, and track bookings.',
-    demoEmail: 'amirayub011@gmail.com',
-    demoPass: '1234567',
-    defaultPlaceholder: 'amirayub011@gmail.com',
-  },
-  {
-    id: 'hotel_manager',
-    label: 'Hotel Manager',
-    shortLabel: 'Manager',
-    icon: 'apartment',
-    badge: 'Property Portal',
-    description: 'Manage hotel suites, live room availability, dining menus, and staff requests.',
-    demoEmail: 'amirayub011@gmail.com',
-    demoPass: '1234567',
-    defaultPlaceholder: 'amirayub011@gmail.com',
-  },
-  {
-    id: 'receptionist',
-    label: 'Front Desk Receptionist',
-    shortLabel: 'Receptionist',
-    icon: 'desk',
-    badge: 'Front Desk Control',
-    description: 'Book walk-in guests, inspect live room grid by floor, and manage arrivals.',
-    demoEmail: 'amirayub011@gmail.com',
-    demoPass: '1234567',
-    defaultPlaceholder: 'amirayub011@gmail.com',
-  },
-  {
-    id: 'admin',
-    label: 'Platform Admin',
-    shortLabel: 'Admin',
-    icon: 'shield_person',
-    badge: 'System Governance',
-    description: 'Platform oversight, hotel verification approvals, and system-wide management.',
-    demoEmail: 'amirayub011@gmail.com',
-    demoPass: '123456',
-    defaultPlaceholder: 'amirayub011@gmail.com',
-  },
-]
 
 function LoginForm() {
   const router = useRouter()
   const searchParams = useSearchParams()
-  const roleParam = searchParams.get('role') as RoleType | null
-
-  const [activeRole, setActiveRole] = useState<RoleType>(
-    roleParam && ['guest', 'hotel_manager', 'admin'].includes(roleParam) ? roleParam : 'guest'
-  )
 
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
@@ -84,33 +17,33 @@ function LoginForm() {
   const [loggedOutNotification, setLoggedOutNotification] = useState(false)
   const [currentSlide, setCurrentSlide] = useState(0)
 
-  // 1. AUTO LOGOUT ON MOUNT
+  // 1. AUTO REDIRECT IF ALREADY LOGGED IN (ONLY LOGOUT IF ?logout=true)
   useEffect(() => {
     if (typeof window !== 'undefined') {
-      const hadSession = Boolean(localStorage.getItem('token') || localStorage.getItem('user'))
-      localStorage.removeItem('token')
-      localStorage.removeItem('user')
-      document.cookie = 'token=; path=/; max-age=0; expires=Thu, 01 Jan 1970 00:00:00 GMT'
-      window.dispatchEvent(new Event('auth-change'))
-
-      fetch('/api/auth/logout', { method: 'POST' }).catch(() => {})
-
-      if (hadSession) {
+      const isLogoutRequested = searchParams.get('logout') === 'true'
+      if (isLogoutRequested) {
+        localStorage.removeItem('token')
+        localStorage.removeItem('user')
+        document.cookie = 'token=; path=/; max-age=0; expires=Thu, 01 Jan 1970 00:00:00 GMT'
+        window.dispatchEvent(new Event('auth-change'))
+        fetch('/api/auth/logout', { method: 'POST' }).catch(() => {})
         setLoggedOutNotification(true)
         const timer = setTimeout(() => setLoggedOutNotification(false), 4000)
         return () => clearTimeout(timer)
+      } else {
+        const token = localStorage.getItem('token')
+        if (token) {
+          try {
+            const payload = JSON.parse(atob(token.split('.')[1]))
+            if (payload.role === 'hotel_manager') router.push('/manager')
+            else if (payload.role === 'admin') router.push('/admin')
+            else if (payload.role === 'receptionist') router.push('/receptionist')
+            else router.push('/dashboard')
+          } catch {}
+        }
       }
     }
-  }, [])
-
-  // Sync role selection
-  useEffect(() => {
-    if (roleParam && ['guest', 'hotel_manager', 'admin'].includes(roleParam)) {
-      setActiveRole(roleParam)
-    }
-  }, [roleParam])
-
-  const currentRoleConfig = ROLES.find((r) => r.id === activeRole) || ROLES[0]
+  }, [router, searchParams])
 
   const slides = [
     {
@@ -129,13 +62,6 @@ function LoginForm() {
     },
   ]
 
-  // Quick-fill credentials helper
-  const handleQuickFill = (role: RoleConfig) => {
-    setEmail(role.demoEmail)
-    setPassword(role.demoPass)
-    setError('')
-  }
-
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault()
     setLoading(true)
@@ -148,16 +74,15 @@ function LoginForm() {
         body: JSON.stringify({
           email: email.trim(),
           password,
-          role: activeRole,
         }),
       })
 
       const data = await res.json()
 
-      // Handle Manager / Admin Email Verification requirement
+      // Handle 2-Factor Verification Requirement (Optional per user setting)
       if (data.requiresVerification) {
         router.push(
-          `/auth/verify-email?email=${encodeURIComponent(data.email || email)}&role=${data.role || activeRole}`
+          `/auth/verify-email?email=${encodeURIComponent(data.email || email)}&role=${data.role || 'guest'}`
         )
         return
       }
@@ -171,7 +96,16 @@ function LoginForm() {
         window.dispatchEvent(new Event('auth-change'))
 
         const redirectParam = searchParams.get('redirect')
-        const target = redirectParam || data.redirectTo || (activeRole === 'admin' ? '/admin' : activeRole === 'hotel_manager' ? '/manager' : '/dashboard')
+        const userRole = data.user?.role || data.role
+
+        let target = redirectParam || data.redirectUrl || data.redirectTo
+        if (!target) {
+          if (userRole === 'admin') target = '/admin'
+          else if (userRole === 'hotel_manager') target = '/manager'
+          else if (userRole === 'receptionist') target = '/staff/check-in'
+          else target = '/dashboard'
+        }
+
         router.push(target)
       } else {
         setError(data.error || data.message || 'Login failed. Please check your credentials.')
@@ -206,7 +140,7 @@ function LoginForm() {
           <div className="mb-4 bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-semibold px-4 py-2.5 rounded-2xl flex items-center justify-between animate-fade-in">
             <div className="flex items-center gap-2">
               <span className="material-symbols-outlined text-[18px] text-emerald-600">lock_reset</span>
-              <span>You have been logged out securely. Please select your role to sign in.</span>
+              <span>You have been logged out securely. Please sign in to continue.</span>
             </div>
             <button
               onClick={() => setLoggedOutNotification(false)}
@@ -239,7 +173,7 @@ function LoginForm() {
                     Log In
                   </span>
                   <Link
-                    href={`/signup?role=${activeRole}`}
+                    href="/signup"
                     className="px-5 py-2 rounded-full text-xs font-semibold text-gray-600 hover:text-gray-900 transition-all"
                   >
                     Sign Up
@@ -247,50 +181,18 @@ function LoginForm() {
                 </div>
               </div>
 
-              {/* Title & Role Tabs */}
-              <div className="mt-6 sm:mt-8">
-                <div className="flex items-center justify-between">
-                  <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-gray-900">
-                    Welcome Back
-                  </h1>
-                  <span className="text-[11px] font-bold uppercase tracking-wider px-3 py-1 bg-emerald-100 text-emerald-800 rounded-full">
-                    {currentRoleConfig.badge}
-                  </span>
-                </div>
-                <p className="mt-1 text-xs text-gray-500 font-medium">
-                  {currentRoleConfig.description}
+              {/* Title & Description */}
+              <div className="mt-8 sm:mt-10">
+                <h1 className="text-3xl sm:text-4xl font-bold tracking-tight text-gray-900">
+                  Welcome Back
+                </h1>
+                <p className="mt-2 text-xs sm:text-sm text-gray-500 font-medium">
+                  Enter your account credentials to access your portal.
                 </p>
               </div>
 
-              {/* ROLE SELECTION TABS */}
-              <div className="mt-5 bg-slate-100 p-1.5 rounded-2xl border border-slate-200 grid grid-cols-2 sm:grid-cols-4 gap-1">
-                {ROLES.map((role) => {
-                  const isSelected = activeRole === role.id
-                  return (
-                    <button
-                      key={role.id}
-                      type="button"
-                      onClick={() => {
-                        setActiveRole(role.id)
-                        setError('')
-                      }}
-                      className={`flex flex-col sm:flex-row items-center justify-center gap-1.5 py-2.5 px-2 rounded-xl text-xs font-bold transition-all duration-200 cursor-pointer ${
-                        isSelected
-                          ? 'bg-white text-slate-900 shadow-sm border border-slate-200/80 scale-[1.02]'
-                          : 'text-slate-500 hover:text-slate-900 hover:bg-white/50'
-                      }`}
-                    >
-                      <span className={`material-symbols-outlined text-[18px] ${isSelected ? 'text-emerald-600' : 'text-slate-400'}`}>
-                        {role.icon}
-                      </span>
-                      <span className="truncate">{role.shortLabel}</span>
-                    </button>
-                  )
-                })}
-              </div>
-
               {/* Form */}
-              <form onSubmit={handleSubmit} className="mt-5 space-y-4">
+              <form onSubmit={handleSubmit} className="mt-6 space-y-4">
                 {error && (
                   <div className="p-3.5 bg-rose-50 text-rose-700 text-xs rounded-xl border border-rose-200 flex items-center gap-2 font-medium">
                     <span className="material-symbols-outlined text-[18px] text-rose-600 shrink-0">error</span>
@@ -301,14 +203,14 @@ function LoginForm() {
                 {/* Email Input */}
                 <div className="relative group">
                   <label className="block text-[11px] font-bold uppercase tracking-wider text-gray-600 mb-1 pl-1">
-                    {activeRole === 'admin' ? 'Administrator Email' : activeRole === 'hotel_manager' ? 'Manager Email' : 'Guest Email'}
+                    Email Address
                   </label>
                   <input
                     type="email"
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
                     required
-                    placeholder={currentRoleConfig.defaultPlaceholder}
+                    placeholder="name@example.com"
                     className="w-full px-4 py-3 bg-slate-50 border border-gray-300 focus:border-emerald-500 focus:bg-white focus:ring-2 focus:ring-emerald-100 rounded-xl outline-none text-sm text-gray-900 font-medium placeholder:text-gray-400 transition-all"
                   />
                 </div>
@@ -319,13 +221,6 @@ function LoginForm() {
                     <label className="block text-[11px] font-bold uppercase tracking-wider text-gray-600">
                       Password
                     </label>
-                    <button
-                      type="button"
-                      onClick={() => handleQuickFill(currentRoleConfig)}
-                      className="text-[10px] text-emerald-700 hover:text-emerald-900 font-bold underline"
-                    >
-                      Fill Demo Credentials
-                    </button>
                   </div>
                   <div className="relative">
                     <input
@@ -348,124 +243,181 @@ function LoginForm() {
                   </div>
                 </div>
 
-                {/* Checkbox & Forgot */}
+                {/* Remember Me & Options */}
                 <div className="flex items-center justify-between pt-1">
-                  <label className="flex items-center gap-2 cursor-pointer group">
+                  <label className="flex items-center gap-2 cursor-pointer select-none">
                     <input
                       type="checkbox"
                       checked={rememberMe}
                       onChange={(e) => setRememberMe(e.target.checked)}
-                      className="w-4 h-4 rounded text-emerald-600 focus:ring-emerald-500 accent-emerald-600 cursor-pointer"
+                      className="w-4 h-4 rounded border-gray-300 text-emerald-600 focus:ring-emerald-500 cursor-pointer accent-emerald-600"
                     />
-                    <span className="text-xs font-medium text-gray-600 group-hover:text-gray-900 transition-colors">
-                      Remember this device
-                    </span>
+                    <span className="text-xs text-gray-600 font-medium">Keep me signed in</span>
                   </label>
-
-                  {activeRole === 'hotel_manager' && (
-                    <Link
-                      href="/auth/register-hotel"
-                      className="text-xs font-bold text-emerald-700 hover:text-emerald-900"
-                    >
-                      Register New Hotel ➔
-                    </Link>
-                  )}
                 </div>
 
                 {/* Submit Button */}
                 <button
                   type="submit"
                   disabled={loading}
-                  className="w-full py-3.5 px-4 bg-slate-900 hover:bg-slate-800 text-white font-bold rounded-xl text-xs uppercase tracking-wider transition-all duration-200 shadow-md hover:shadow-lg disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2 cursor-pointer mt-2"
+                  className="w-full py-3.5 px-6 bg-slate-900 hover:bg-slate-800 text-white font-bold rounded-xl text-xs uppercase tracking-wider transition-all duration-200 shadow-md hover:shadow-lg disabled:opacity-50 flex items-center justify-center gap-2 group cursor-pointer mt-2"
                 >
                   {loading ? (
                     <>
-                      <div className="w-4 h-4 border-2 border-white/40 border-t-white rounded-full animate-spin" />
-                      <span>Authenticating...</span>
+                      <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin"></div>
+                      <span>Signing in...</span>
                     </>
                   ) : (
                     <>
-                      <span>Sign In as {currentRoleConfig.shortLabel}</span>
-                      <span className="material-symbols-outlined text-[18px]">arrow_forward</span>
+                      <span>Sign In To Portal</span>
+                      <span className="material-symbols-outlined text-base group-hover:translate-x-1 transition-transform">
+                        arrow_forward
+                      </span>
                     </>
                   )}
                 </button>
-              </form>
 
-              {/* Bottom Registration CTA */}
-              <div className="mt-6 pt-4 border-t border-gray-100 flex items-center justify-between text-xs text-gray-500">
-                <span>Don't have an account?</span>
-                <Link
-                  href={
-                    activeRole === 'hotel_manager'
-                      ? '/auth/register-hotel'
-                      : `/signup?role=${activeRole}`
-                  }
-                  className="font-bold text-emerald-700 hover:text-emerald-900 transition-colors"
-                >
-                  {activeRole === 'hotel_manager' ? 'Register Hotel & Manager Account' : `Create ${currentRoleConfig.shortLabel} Account`}
-                </Link>
-              </div>
+                {/* 1-CLICK QUICK DEMO LOGINS */}
+                <div className="pt-3 border-t border-gray-100 space-y-2">
+                  <span className="block text-[10px] font-bold text-gray-400 uppercase tracking-widest text-center">
+                    Quick 1-Click Demo Logins
+                  </span>
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEmail('demo.manager@luxestay.com')
+                        setPassword('Password123!')
+                      }}
+                      className="p-2 rounded-xl bg-slate-50 hover:bg-emerald-50 text-slate-700 hover:text-emerald-900 border border-slate-200 text-[11px] font-bold transition-all text-left flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <span>👔</span>
+                      <span className="truncate">Hotel Manager</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEmail('admin@luxestay.com')
+                        setPassword('Password123!')
+                      }}
+                      className="p-2 rounded-xl bg-slate-50 hover:bg-slate-100 text-slate-700 hover:text-slate-900 border border-slate-200 text-[11px] font-bold transition-all text-left flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <span>👑</span>
+                      <span className="truncate">System Admin</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEmail('demo.receptionist@luxestay.com')
+                        setPassword('Password123!')
+                      }}
+                      className="p-2 rounded-xl bg-slate-50 hover:bg-teal-50 text-slate-700 hover:text-teal-900 border border-slate-200 text-[11px] font-bold transition-all text-left flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <span>🛎️</span>
+                      <span className="truncate">Receptionist</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEmail('demo.guest@luxestay.com')
+                        setPassword('Password123!')
+                      }}
+                      className="p-2 rounded-xl bg-slate-50 hover:bg-amber-50 text-slate-700 hover:text-amber-900 border border-slate-200 text-[11px] font-bold transition-all text-left flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <span>👤</span>
+                      <span className="truncate">Demo Guest</span>
+                    </button>
+                  </div>
+                </div>
+              </form>
+            </div>
+
+            {/* Bottom Register Hotel Link */}
+            <div className="mt-6 pt-4 border-t border-gray-100 flex flex-wrap items-center justify-between gap-2 text-xs text-gray-500">
+              <span>Hotel owner looking to list your property?</span>
+              <Link href="/register-hotel" className="font-bold text-emerald-700 hover:text-emerald-900 flex items-center gap-1">
+                <span>Register Hotel Property</span>
+                <span className="material-symbols-outlined text-sm">open_in_new</span>
+              </Link>
             </div>
           </div>
 
-          {/* RIGHT EDITORIAL HERO BANNER */}
-          <div className="lg:col-span-6 xl:col-span-6 relative hidden lg:block rounded-[24px] overflow-hidden min-h-[580px] bg-slate-950">
-            <Image
-              src={slides[currentSlide].image}
-              alt="LuxeStay Hospitality"
-              fill
-              priority
-              className="object-cover transition-all duration-700 filter brightness-90"
-            />
-            <div className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/30 to-black/20" />
-
-            {/* Slide Navigation Dots */}
-            <div className="absolute top-6 right-6 flex items-center gap-2 z-20">
-              {slides.map((_, idx) => (
-                <button
+          {/* RIGHT CAROUSEL SHOWCASE */}
+          <div className="lg:col-span-6 xl:col-span-6 hidden lg:block">
+            <div className="h-full min-h-[540px] w-full rounded-[24px] md:rounded-[28px] overflow-hidden relative shadow-inner bg-slate-900 flex flex-col justify-between p-8 text-white group">
+              {/* Background Image Slides */}
+              {slides.map((slide, idx) => (
+                <div
                   key={idx}
-                  onClick={() => setCurrentSlide(idx)}
-                  className={`h-2 rounded-full transition-all duration-300 ${
-                    currentSlide === idx ? 'w-8 bg-white' : 'w-2 bg-white/40 hover:bg-white/70'
+                  className={`absolute inset-0 transition-opacity duration-1000 ease-in-out ${
+                    idx === currentSlide ? 'opacity-100' : 'opacity-0 pointer-events-none'
                   }`}
-                />
+                >
+                  <img
+                    src={slide.image}
+                    alt="LuxeStay Property"
+                    className="w-full h-full object-cover brightness-[0.7] transform group-hover:scale-105 transition-transform duration-1000"
+                  />
+                  <div className="absolute inset-0 bg-gradient-to-t from-slate-950 via-slate-950/40 to-transparent"></div>
+                </div>
               ))}
-            </div>
 
-            {/* Content overlay */}
-            <div className="absolute bottom-8 left-8 right-8 z-20 space-y-4 text-white">
-              <div className="inline-flex items-center gap-2 bg-white/20 backdrop-blur-md px-3.5 py-1.5 rounded-full text-[11px] font-bold tracking-wider uppercase border border-white/20">
-                <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
-                {slides[currentSlide].badgeTitle}
+              {/* Slide Content Header */}
+              <div className="relative z-10 flex items-center justify-between">
+                <div className="flex items-center gap-2 bg-black/40 backdrop-blur-md px-3.5 py-1.5 rounded-full border border-white/20">
+                  <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
+                  <span className="text-[11px] font-bold uppercase tracking-wider text-emerald-200">
+                    LuxeStay Hospitality Network
+                  </span>
+                </div>
+
+                <div className="flex gap-1.5">
+                  {slides.map((_, idx) => (
+                    <button
+                      key={idx}
+                      onClick={() => setCurrentSlide(idx)}
+                      className={`h-1.5 rounded-full transition-all duration-300 ${
+                        idx === currentSlide ? 'w-6 bg-emerald-400' : 'w-2 bg-white/40'
+                      }`}
+                    />
+                  ))}
+                </div>
               </div>
 
-              <h2 className="text-3xl font-serif leading-tight font-normal text-white">
-                {slides[currentSlide].headline}
-              </h2>
-
-              <p className="text-xs text-white/80 font-light leading-relaxed max-w-md">
-                {slides[currentSlide].badgeDesc}
-              </p>
-
-              <div className="pt-2 flex items-center justify-between">
-                <div className="flex items-center gap-2">
-                  <button
-                    onClick={prevSlide}
-                    className="w-9 h-9 rounded-full bg-white/20 hover:bg-white/30 backdrop-blur-md flex items-center justify-center text-white transition-all"
-                  >
-                    ‹
-                  </button>
-                  <button
-                    onClick={nextSlide}
-                    className="w-9 h-9 rounded-full bg-white/20 hover:bg-white/30 backdrop-blur-md flex items-center justify-center text-white transition-all"
-                  >
-                    ›
-                  </button>
-                </div>
-                <span className="text-[11px] text-white/50 font-medium tracking-widest uppercase">
-                  LuxeStay Pakistan
+              {/* Slide Content Footer */}
+              <div className="relative z-10 space-y-4 max-w-md">
+                <span className="inline-block px-3 py-1 bg-white/10 backdrop-blur-md rounded-full text-xs font-semibold text-emerald-300 border border-white/10">
+                  {slides[currentSlide].badgeTitle}
                 </span>
+                <h3 className="text-2xl lg:text-3xl font-bold font-serif leading-tight">
+                  {slides[currentSlide].headline}
+                </h3>
+                <p className="text-xs sm:text-sm text-gray-300 font-light leading-relaxed">
+                  {slides[currentSlide].badgeDesc}
+                </p>
+
+                <div className="pt-2 flex items-center justify-between">
+                  <div className="flex items-center gap-2">
+                    <button
+                      onClick={prevSlide}
+                      className="w-9 h-9 rounded-full bg-white/20 hover:bg-white/30 backdrop-blur-md flex items-center justify-center text-white transition-all"
+                    >
+                      ‹
+                    </button>
+                    <button
+                      onClick={nextSlide}
+                      className="w-9 h-9 rounded-full bg-white/20 hover:bg-white/30 backdrop-blur-md flex items-center justify-center text-white transition-all"
+                    >
+                      ›
+                    </button>
+                  </div>
+                  <span className="text-[11px] text-white/50 font-medium tracking-widest uppercase">
+                    LuxeStay Pakistan
+                  </span>
+                </div>
               </div>
             </div>
           </div>
@@ -475,7 +427,7 @@ function LoginForm() {
 
       {/* FOOTER */}
       <div className="absolute bottom-3 text-center w-full text-[11px] text-emerald-200/50 font-light pointer-events-none">
-        © 2026 LuxeStay Hospitality • Verified Multi-Role Security
+        © 2026 LuxeStay Hospitality • Unified Multi-Role Access
       </div>
     </div>
   )

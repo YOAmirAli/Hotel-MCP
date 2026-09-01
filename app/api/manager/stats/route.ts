@@ -41,7 +41,13 @@ export async function GET(request: NextRequest) {
           pendingBookings: 0,
           confirmedBookings: 0,
           totalRevenue: 0,
+          diningRevenue: 0,
+          totalExpenses: 0,
+          netOperatingIncome: 0,
           occupancyRate: 0,
+          pendingDiscountsCount: 0,
+          pendingReceptionistsCount: 0,
+          pendingFoodOrdersCount: 0,
         },
       })
     }
@@ -64,11 +70,21 @@ export async function GET(request: NextRequest) {
     const allRooms = hotel.roomTypes.flatMap((rt) => rt.rooms)
     const roomIds = allRooms.map((r) => r.id)
 
-    const bookings = await prisma.booking.findMany({
-      where: {
-        roomId: { in: roomIds },
-      },
-    })
+    const [bookings, foodOrders, expenses, receptionists] = await Promise.all([
+      prisma.booking.findMany({
+        where: { roomId: { in: roomIds } },
+        include: { guest: true },
+      }),
+      prisma.foodOrder.findMany({
+        where: { hotelId: hotel.id },
+      }),
+      prisma.expense.findMany({
+        where: { hotelId: hotel.id },
+      }),
+      prisma.user.findMany({
+        where: { hotelId: hotel.id, role: 'receptionist' },
+      }),
+    ])
 
     const totalRooms = allRooms.length
     const availableRooms = allRooms.filter((r) => r.status === 'available').length
@@ -88,9 +104,23 @@ export async function GET(request: NextRequest) {
 
     const totalBookings = bookings.length
     const pendingBookings = bookings.filter((b) => b.status === 'pending').length
-    const confirmedBookings = bookings.filter((b) => b.status === 'confirmed').length
+    const confirmedBookings = bookings.filter((b) => b.status === 'confirmed' || b.status === 'checked_in').length
     const totalRevenue = bookings.reduce((sum, b) => sum + (b.totalAmount || 0), 0)
+    const diningRevenue = foodOrders.reduce((sum, f) => sum + (f.totalAmount || 0), 0)
+    const totalExpenses = expenses.reduce((sum, e) => sum + (e.amount || 0), 0)
+    const netOperatingIncome = (totalRevenue + diningRevenue) - totalExpenses
+
     const occupancyRate = totalRooms > 0 ? Math.round(((totalRooms - availableRooms) / totalRooms) * 100) : 0
+    const averageDailyRate = totalBookings > 0 ? Math.round(totalRevenue / totalBookings) : 0
+
+    // Compute pending counters for sidebar and dashboard
+    const pendingDiscountsCount = bookings.filter((b) => {
+      const prefs = (b.guest?.preferences as any) || {}
+      return prefs.discountRequest && prefs.discountRequest.status === 'pending'
+    }).length
+
+    const pendingReceptionistsCount = receptionists.filter((r) => r.receptionistStatus === 'pending').length
+    const pendingFoodOrdersCount = foodOrders.filter((f) => f.status === 'pending').length
 
     return NextResponse.json({
       success: true,
@@ -110,8 +140,15 @@ export async function GET(request: NextRequest) {
         pendingBookings,
         confirmedBookings,
         totalRevenue,
+        diningRevenue,
+        totalExpenses,
+        netOperatingIncome,
         occupancyRate,
+        averageDailyRate,
         roomTypesCount: hotel.roomTypes.length,
+        pendingDiscountsCount,
+        pendingReceptionistsCount,
+        pendingFoodOrdersCount,
       },
     })
   } catch (error) {
