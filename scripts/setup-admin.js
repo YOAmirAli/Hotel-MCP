@@ -1,13 +1,19 @@
+require('dotenv').config()
 const { PrismaClient } = require('@prisma/client')
 const bcrypt = require('bcryptjs')
 
 const prisma = new PrismaClient()
 
 async function main() {
-  const adminEmail = 'amirayub011@gmail.com'
-  const hashedPassword = bcrypt.hashSync('1234567', 10)
-  
-  // 1. Check if amirayub011@gmail.com exists
+  // Credentials come from .env (never committed): ADMIN_EMAIL and ADMIN_PASSWORD
+  const adminEmail = process.env.ADMIN_EMAIL
+  const adminPassword = process.env.ADMIN_PASSWORD
+  if (!adminEmail || !adminPassword || adminPassword.length < 8) {
+    throw new Error('Set ADMIN_EMAIL and ADMIN_PASSWORD (at least 8 characters) in .env before running this script.')
+  }
+  const hashedPassword = bcrypt.hashSync(adminPassword, 12)
+
+  // 1. Check if the admin account already exists
   let user = await prisma.user.findUnique({
     where: { email: adminEmail }
   })
@@ -23,7 +29,7 @@ async function main() {
         lastName: 'Ayub',
       }
     })
-    console.log(`✅ Updated ${adminEmail} to Admin with password '1234567'.`)
+    console.log(`✅ Updated ${adminEmail} to Admin (password taken from .env).`)
   } else {
     // Check if old admin exists and rename
     const oldAdmin = await prisma.user.findUnique({
@@ -42,7 +48,7 @@ async function main() {
           isEmailVerified: true,
         }
       })
-      console.log(`✅ Renamed old admin account to ${adminEmail} with password '1234567'.`)
+      console.log(`✅ Renamed old admin account to ${adminEmail} (password taken from .env).`)
     } else {
       user = await prisma.user.create({
         data: {
@@ -54,7 +60,7 @@ async function main() {
           isEmailVerified: true,
         }
       })
-      console.log(`✅ Created fresh Admin account ${adminEmail} with password '1234567'.`)
+      console.log(`✅ Created fresh Admin account ${adminEmail} (password taken from .env).`)
     }
   }
 
