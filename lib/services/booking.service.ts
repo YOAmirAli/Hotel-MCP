@@ -1,6 +1,6 @@
 import { prisma } from '@/lib/db/prisma'
-import { WhatsAppService } from './whatsapp.service'
 import { PaymentService } from './payment.service'
+import { notifyBookingCancelled, notifyBookingConfirmed } from '@/lib/automation/events'
 
 // Check if Stripe is configured
 const USE_STRIPE = !!process.env.STRIPE_SECRET_KEY
@@ -31,7 +31,7 @@ export class BookingService {
       const bookedRoomIds = await tx.booking.findMany({
         where: {
           OR: [{ checkIn: { lt: checkOutDate }, checkOut: { gt: checkInDate } }],
-          status: { not: 'cancelled' },
+          status: { notIn: ['cancelled', 'no_show'] },
         },
         select: { roomId: true },
         distinct: ['roomId'],
@@ -42,7 +42,9 @@ export class BookingService {
       const rooms = await tx.room.findMany({
         where: {
           id: { notIn: occupiedRoomIds.length > 0 ? occupiedRoomIds : [0] },
-          status: 'available',
+          // Today's status (occupied / cleaning) doesn't matter for other dates; the
+          // overlapping-booking check above decides availability. Only rooms out of order are hidden.
+          status: { notIn: ['maintenance', 'out_of_service'] },
           roomType: {
             hotel: {
               city: city,
@@ -150,14 +152,14 @@ export class BookingService {
       if (!room) {
         throw new Error('Room not found')
       }
-      if (room.status === 'occupied') {
-        throw new Error('Room is currently occupied')
+      if (room.status === 'maintenance' || room.status === 'out_of_service') {
+        throw new Error('Room is currently out of service')
       }
 
       const overlapping = await tx.booking.findFirst({
         where: {
           roomId,
-          status: { not: 'cancelled' },
+          status: { notIn: ['cancelled', 'no_show'] },
           OR: [{ checkIn: { lt: checkOut }, checkOut: { gt: checkIn } }],
         },
       })
@@ -308,47 +310,22 @@ export class BookingService {
       }
     })
 
-    // Automatically dispatch room details email notification to the guest
+    // In-app notification bell entry for the guest
     try {
-      const { sendBookingConfirmationEmail } = await import('@/lib/email/verification')
-      await sendBookingConfirmationEmail({
-        bookingId: result.booking.id,
-        guestEmail,
-        guestName: `${result.booking.guest.firstName} ${result.booking.guest.lastName}`,
-        hotelName: result.booking.room.roomType.hotel.name,
-        hotelCity: result.booking.room.roomType.hotel.city || 'Pakistan',
-        hotelAddress: result.booking.room.roomType.hotel.address || '',
-        roomNumber: result.booking.room.roomNumber,
-        roomTypeName: result.booking.room.roomType.name,
-        checkIn: checkIn.toISOString().split('T')[0],
-        checkOut: checkOut.toISOString().split('T')[0],
-        totalAmount: result.booking.totalAmount,
-        paymentStatus: result.booking.paymentStatus,
+      const { recordNotification } = await import('@/lib/email/verification')
+      recordNotification({
+        type: 'login_alert',
+        recipient: guestEmail,
+        title: `Reservation Confirmed - Room #${result.booking.room.roomNumber} at ${result.booking.room.roomType.hotel.name}`,
+        description: `Your reservation #${result.booking.id} has been confirmed. Check-in: ${checkIn.toISOString().split('T')[0]}, Check-out: ${checkOut.toISOString().split('T')[0]}.`,
+        data: { bookingId: result.booking.id },
       })
-    } catch (emailError) {
-      console.error('Automatic room details email dispatch failed:', emailError)
+    } catch (notifyError) {
+      console.error('In-app booking notification failed:', notifyError)
     }
 
-    // Send WhatsApp confirmation
-    try {
-      if (result.booking.guest.phone && result.booking.guest.phone.trim() !== '') {
-        await WhatsAppService.sendBookingConfirmation(
-          result.booking.guest.phone,
-          {
-            bookingId: result.booking.id,
-            hotelName: result.booking.room.roomType.hotel.name,
-            roomType: result.booking.room.roomType.name,
-            roomNumber: result.booking.room.roomNumber,
-            checkIn: checkIn.toISOString().split('T')[0],
-            checkOut: checkOut.toISOString().split('T')[0],
-            totalAmount: result.booking.totalAmount,
-            guestName: `${result.booking.guest.firstName} ${result.booking.guest.lastName}`,
-          }
-        )
-      }
-    } catch (whatsappError) {
-      console.error('WhatsApp notification failed:', whatsappError)
-    }
+    // Automation #1: email + WhatsApp confirmation (sent once per booking)
+    await notifyBookingConfirmed(result.booking.id)
 
     return result
   }
@@ -386,6 +363,9 @@ export class BookingService {
       where: { id: bookingId },
       data: { status: 'cancelled' },
     })
+
+    // Automation #5: tell the guest and the hotel's managers
+    await notifyBookingCancelled(bookingId, { reason: 'Cancelled on request', refundAmount: booking.totalAmount, refundPercentage: 100 })
 
     return cancelledBooking
   }
@@ -453,7 +433,7 @@ export class BookingService {
     const overlapping = await prisma.booking.findFirst({
       where: {
         roomId,
-        status: { not: 'cancelled' },
+        status: { notIn: ['cancelled', 'no_show'] },
         OR: [{ checkIn: { lt: checkOut }, checkOut: { gt: checkIn } }],
       },
     })

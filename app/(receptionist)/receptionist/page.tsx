@@ -314,13 +314,14 @@ export default function ReceptionistDashboardPage() {
     setRoomActionError('')
 
     try {
-      const res = await fetch('/api/manager/rooms', {
+      const res = await fetch('/api/receptionist/data', {
         method: 'PATCH',
         headers: {
           'Content-Type': 'application/json',
           Authorization: `Bearer ${localStorage.getItem('token')}`,
         },
         body: JSON.stringify({
+          action: 'update_status',
           roomId: selectedRoom.id,
           status: targetStatus,
           maintenanceNotes: targetStatus === 'maintenance' ? maintenanceNotesInput : null,
@@ -476,27 +477,74 @@ export default function ReceptionistDashboardPage() {
     }
   }
 
+  async function frontDesk(body: Record<string, unknown>) {
+    const res = await fetch('/api/front-desk', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${localStorage.getItem('token')}`,
+      },
+      body: JSON.stringify(body),
+    })
+    return res.json()
+  }
+
+  async function handleCheckInGuest() {
+    if (!selectedRoom?.activeBooking) return
+    setUpdatingRoom(true)
+    try {
+      const data = await frontDesk({ action: 'check_in', bookingId: selectedRoom.activeBooking.id })
+      if (data.success) {
+        showToast('success', `${selectedRoom.activeBooking.guest.firstName} checked in to Room #${selectedRoom.roomNumber}.`)
+        await loadData()
+        setSelectedRoom(null)
+      } else {
+        showToast('error', data.error || 'Failed to check in guest')
+      }
+    } catch {
+      showToast('error', 'Error checking in guest')
+    } finally {
+      setUpdatingRoom(false)
+    }
+  }
+
+  async function handleMarkCleaned() {
+    if (!selectedRoom) return
+    setUpdatingRoom(true)
+    try {
+      const data = await frontDesk({ action: 'room_cleaned', roomId: selectedRoom.id })
+      if (data.success) {
+        showToast('success', `Room #${selectedRoom.roomNumber} is clean and available.`)
+        await loadData()
+        setSelectedRoom(null)
+      } else {
+        showToast('error', data.error || 'Failed to update room')
+      }
+    } catch {
+      showToast('error', 'Error updating room')
+    } finally {
+      setUpdatingRoom(false)
+    }
+  }
+
   async function handleCheckoutGuest() {
     if (!selectedRoom?.activeBooking) return
-    if (!confirm(`Are you sure you want to check out ${selectedRoom.activeBooking.guest.firstName} ${selectedRoom.activeBooking.guest.lastName} from Room #${selectedRoom.roomNumber}?`)) return
+    const remarks = window.prompt(
+      `Check out ${selectedRoom.activeBooking.guest.firstName} ${selectedRoom.activeBooking.guest.lastName} from Room #${selectedRoom.roomNumber}?\n\nCheck-out remarks (required):`,
+      ''
+    )
+    if (remarks === null) return
+    if (!remarks.trim()) {
+      showToast('error', 'Check-out remarks are required.')
+      return
+    }
 
     setUpdatingRoom(true)
     try {
-      const res = await fetch('/api/manager/rooms', {
-        method: 'PATCH',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${localStorage.getItem('token')}`,
-        },
-        body: JSON.stringify({
-          roomId: selectedRoom.id,
-          status: 'available',
-        }),
-      })
-      const data = await res.json()
+      const data = await frontDesk({ action: 'check_out', roomId: selectedRoom.id, remarks: remarks.trim() })
 
       if (data.success) {
-        showToast('success', `Guest checked out! Room #${selectedRoom.roomNumber} is now vacant.`)
+        showToast('success', `Guest checked out! Room #${selectedRoom.roomNumber} is now being cleaned.`)
         await loadData()
         setSelectedRoom(null)
       } else {
@@ -713,7 +761,8 @@ export default function ReceptionistDashboardPage() {
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
               {filteredRooms.map((room) => {
                 const isVacant = room.status === 'available'
-                const isOccupied = room.status === 'occupied' || !!room.activeBooking
+                const isCleaning = room.status === 'cleaning'
+                const isOccupied = !isCleaning && (room.status === 'occupied' || !!room.activeBooking)
                 const isMaintenance = room.status === 'maintenance'
 
                 return (
@@ -723,6 +772,8 @@ export default function ReceptionistDashboardPage() {
                     className={`p-5 rounded-2xl border transition-all cursor-pointer flex flex-col justify-between space-y-3 hover:shadow-md ${
                       isVacant
                         ? 'bg-emerald-50/40 border-emerald-200 hover:border-emerald-400'
+                        : isCleaning
+                        ? 'bg-sky-50/40 border-sky-200 hover:border-sky-400'
                         : isOccupied
                         ? 'bg-rose-50/40 border-rose-200 hover:border-rose-400'
                         : 'bg-amber-50/40 border-amber-300 hover:border-amber-400'
@@ -737,12 +788,14 @@ export default function ReceptionistDashboardPage() {
                           className={`text-[10px] font-black uppercase tracking-wider px-2.5 py-0.5 rounded-full ${
                             isVacant
                               ? 'bg-emerald-100 text-emerald-900 border border-emerald-300'
+                              : isCleaning
+                              ? 'bg-sky-100 text-sky-900 border border-sky-300'
                               : isOccupied
                               ? 'bg-rose-100 text-rose-900 border border-rose-300'
                               : 'bg-amber-100 text-amber-900 border border-amber-300'
                           }`}
                         >
-                          ● {isVacant ? 'VACANT' : isOccupied ? 'OCCUPIED' : 'MAINTENANCE'}
+                          ● {isVacant ? 'VACANT' : isCleaning ? 'CLEANING' : isOccupied ? 'OCCUPIED' : 'MAINTENANCE'}
                         </span>
                       </div>
 
@@ -773,7 +826,7 @@ export default function ReceptionistDashboardPage() {
 
                     <div className="pt-2 border-t border-black/5 flex items-center justify-between text-[11px] font-bold">
                       <span className="text-slate-700">
-                        {isVacant ? '+ Book Walk-In Guest' : isOccupied ? '⚙️ Control & Invoice' : '⚙️ Manage Room'}
+                        {isVacant ? '+ Book Walk-In Guest' : isCleaning ? '🧹 Mark Cleaned' : isOccupied ? '⚙️ Control & Invoice' : '⚙️ Manage Room'}
                       </span>
                       <span className="text-slate-400">➔</span>
                     </div>
@@ -882,6 +935,8 @@ export default function ReceptionistDashboardPage() {
                     className={`px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider ${
                       selectedRoom.status === 'available'
                         ? 'bg-emerald-100 text-emerald-900 border border-emerald-300'
+                        : selectedRoom.status === 'cleaning'
+                        ? 'bg-sky-100 text-sky-900 border border-sky-300'
                         : selectedRoom.status === 'maintenance'
                         ? 'bg-amber-100 text-amber-900 border border-amber-300'
                         : 'bg-rose-100 text-rose-900 border border-rose-300'
@@ -960,7 +1015,7 @@ export default function ReceptionistDashboardPage() {
                   <label className="block text-xs font-extrabold text-slate-700 uppercase tracking-wider mb-1.5">
                     Select Target Room Status *
                   </label>
-                  <div className="grid grid-cols-3 gap-2">
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                     <button
                       type="button"
                       onClick={() => setTargetStatus('available')}
@@ -999,7 +1054,31 @@ export default function ReceptionistDashboardPage() {
                       <span className="block text-base">🟡</span>
                       <span className="text-xs">MAINTENANCE</span>
                     </button>
+
+                    <button
+                      type="button"
+                      onClick={() => setTargetStatus('cleaning')}
+                      className={`p-3 rounded-xl border text-center transition-all cursor-pointer ${
+                        targetStatus === 'cleaning'
+                          ? 'bg-sky-50 border-sky-500 text-sky-900 font-extrabold ring-2 ring-sky-500/20'
+                          : 'bg-slate-50 border-slate-200 text-slate-700 font-medium'
+                      }`}
+                    >
+                      <span className="block text-base">🧹</span>
+                      <span className="text-xs">CLEANING</span>
+                    </button>
                   </div>
+
+                  {selectedRoom.status === 'cleaning' && (
+                    <button
+                      type="button"
+                      onClick={handleMarkCleaned}
+                      disabled={updatingRoom}
+                      className="mt-3 w-full py-2.5 bg-sky-600 hover:bg-sky-700 text-white font-extrabold rounded-xl text-xs uppercase shadow-xs cursor-pointer disabled:opacity-60"
+                    >
+                      🧹 Cleaning done: make room available
+                    </button>
+                  )}
                 </div>
 
                 {targetStatus === 'maintenance' && (
@@ -1041,6 +1120,18 @@ export default function ReceptionistDashboardPage() {
                     </div>
 
                     <div className="flex flex-wrap gap-2 pt-1">
+                      {selectedRoom.activeBooking.status !== 'checked_in' &&
+                        new Date(selectedRoom.activeBooking.checkIn).toISOString().slice(0, 10) <=
+                          new Date().toLocaleDateString('en-CA') && (
+                          <button
+                            type="button"
+                            onClick={handleCheckInGuest}
+                            disabled={updatingRoom}
+                            className="w-full py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold rounded-xl text-xs uppercase shadow-xs cursor-pointer disabled:opacity-60"
+                          >
+                            🛎️ Check In Guest (arrived)
+                          </button>
+                        )}
                       <a
                         href={`/booking/invoice/${selectedRoom.activeBooking.id}`}
                         target="_blank"

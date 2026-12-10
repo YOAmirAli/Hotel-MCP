@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { prisma } from '@/lib/db/prisma'
 import { verifyToken } from '@/lib/auth/jwt'
+import { notifyBookingCancelled } from '@/lib/automation/events'
 
 export async function POST(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   try {
@@ -79,8 +80,9 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     })
 
     if (!activeOverlapping) {
-      await prisma.room.update({
-        where: { id: booking.roomId },
+      // Only free a room that was held for this guest; leave cleaning / maintenance alone.
+      await prisma.room.updateMany({
+        where: { id: booking.roomId, status: 'occupied' },
         data: { status: 'available' },
       })
     }
@@ -127,6 +129,9 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     } catch (emailErr) {
       console.error('Cancellation email dispatch error:', emailErr)
     }
+
+    // Automation #5: email + WhatsApp the guest, email the hotel's managers
+    await notifyBookingCancelled(bookingId, { reason: finalReason, refundPercentage, refundAmount })
 
     const policyMessage =
       refundPercentage === 100

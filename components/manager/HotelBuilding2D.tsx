@@ -207,6 +207,33 @@ export default function HotelBuilding2D() {
     setPendingServices((prev) => prev.filter((s) => s.id !== id))
   }
 
+  // Front desk automation actions (check in / cleaning done)
+  async function frontDeskAction(body: Record<string, unknown>, successText: string) {
+    setActionLoading(true)
+    try {
+      const res = await fetch('/api/front-desk', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${localStorage.getItem('token')}`,
+        },
+        body: JSON.stringify(body),
+      })
+      const resData = await res.json()
+      if (resData.success) {
+        showToast('success', successText)
+        setActiveRoom(null)
+        await fetchBuilding()
+      } else {
+        showToast('error', resData.error || 'Action failed')
+      }
+    } catch {
+      showToast('error', 'Network error occurred')
+    } finally {
+      setActionLoading(false)
+    }
+  }
+
   // Remove User / Release Room (Turn Green)
   async function handleRemoveUser() {
     if (!activeRoom) return
@@ -231,7 +258,7 @@ export default function HotelBuilding2D() {
       })
       const resData = await res.json()
       if (resData.success) {
-        showToast('success', `Guest checked out from Room #${activeRoom.roomNumber}. Room is now VACANT (Green).`)
+        showToast('success', `Guest checked out from Room #${activeRoom.roomNumber}. Room is now being cleaned.`)
         setActiveRoom(null)
         await fetchBuilding()
       } else {
@@ -580,10 +607,12 @@ export default function HotelBuilding2D() {
               {/* ROOM BOXES ROW */}
               <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
                 {floor.rooms.map((room) => {
+                  const isCleaning = room.status === 'cleaning'
                   const isBooked =
-                    room.status === 'occupied' ||
-                    room.status === 'booked' ||
-                    (room.bookings && room.bookings.length > 0)
+                    !isCleaning &&
+                    (room.status === 'occupied' ||
+                      room.status === 'booked' ||
+                      (room.bookings && room.bookings.length > 0))
                   const booking = room.bookings?.[0]
 
                   return (
@@ -592,7 +621,9 @@ export default function HotelBuilding2D() {
                       type="button"
                       onClick={() => handleOpenRoom(room)}
                       className={`p-4 rounded-xl text-left border-2 transition-all hover:scale-[1.02] shadow-sm flex flex-col justify-between cursor-pointer ${
-                        isBooked
+                        isCleaning
+                          ? 'bg-sky-50 border-sky-500 text-sky-950 hover:bg-sky-100'
+                          : isBooked
                           ? 'bg-red-50 border-red-500 text-red-950 hover:bg-red-100'
                           : 'bg-green-50 border-green-500 text-green-950 hover:bg-green-100'
                       }`}
@@ -602,10 +633,10 @@ export default function HotelBuilding2D() {
                         <span className="text-lg font-bold">Room #{room.roomNumber}</span>
                         <span
                           className={`text-xs font-black px-2 py-0.5 rounded text-white ${
-                            isBooked ? 'bg-red-600' : 'bg-green-600'
+                            isCleaning ? 'bg-sky-600' : isBooked ? 'bg-red-600' : 'bg-green-600'
                           }`}
                         >
-                          {isBooked ? 'BOOKED' : 'FREE'}
+                          {isCleaning ? 'CLEANING' : isBooked ? 'BOOKED' : 'FREE'}
                         </span>
                       </div>
 
@@ -623,6 +654,8 @@ export default function HotelBuilding2D() {
                           <span className="font-extrabold text-red-900 truncate">
                             👤 {booking.guest.firstName} {booking.guest.lastName}
                           </span>
+                        ) : isCleaning ? (
+                          <span className="text-sky-800 font-bold">🧹 Being cleaned</span>
                         ) : (
                           <span className="text-green-800 font-bold">Ready to Book</span>
                         )}
@@ -717,6 +750,24 @@ export default function HotelBuilding2D() {
                 </select>
               </div>
             </div>
+
+            {/* HOUSEKEEPING: room is being cleaned after check-out */}
+            {activeRoom.status === 'cleaning' && (
+              <div className="p-4 bg-sky-50 border border-sky-300 rounded-2xl flex flex-col sm:flex-row sm:items-center gap-3 justify-between">
+                <div className="text-xs text-sky-950">
+                  <p className="font-bold text-sm">🧹 Cleaning in progress</p>
+                  <p>The room becomes bookable again once housekeeping is done.</p>
+                </div>
+                <button
+                  type="button"
+                  disabled={actionLoading}
+                  onClick={() => frontDeskAction({ action: 'room_cleaned', roomId: activeRoom.id }, `Room #${activeRoom.roomNumber} is clean and available.`)}
+                  className="py-2.5 px-4 bg-sky-600 hover:bg-sky-700 text-white font-bold text-xs uppercase tracking-wider rounded-xl shadow-sm cursor-pointer disabled:opacity-50"
+                >
+                  Mark cleaned
+                </button>
+              </div>
+            )}
 
             {/* ROOM DETAILS & BOOKING SECTION */}
             {activeRoom.status === 'occupied' || (activeRoom.bookings && activeRoom.bookings.length > 0) ? (
@@ -860,6 +911,25 @@ export default function HotelBuilding2D() {
                     />
                   </div>
                 )}
+
+                {/* CHECK-IN BUTTON (guest has arrived) */}
+                {activeBooking &&
+                  activeBooking.status !== 'checked_in' &&
+                  new Date(activeBooking.checkIn).toISOString().slice(0, 10) <= new Date().toLocaleDateString('en-CA') && (
+                    <button
+                      type="button"
+                      disabled={actionLoading}
+                      onClick={() =>
+                        frontDeskAction(
+                          { action: 'check_in', bookingId: activeBooking.id },
+                          `${activeBooking.guest.firstName} checked in to Room #${activeRoom.roomNumber}.`
+                        )
+                      }
+                      className="w-full py-3 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs uppercase tracking-wider rounded-xl transition-all shadow-sm cursor-pointer disabled:opacity-50"
+                    >
+                      🛎️ Check In Guest (arrived)
+                    </button>
+                  )}
 
                 {/* CHECKOUT BUTTON */}
                 <div className="pt-1">

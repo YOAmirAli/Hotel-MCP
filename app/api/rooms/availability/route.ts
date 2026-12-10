@@ -177,7 +177,8 @@ export async function GET(request: NextRequest) {
   try {
     const fetchRooms = async () => {
       const whereCondition: any = {
-        status: 'available',
+        // Today's occupied/cleaning status doesn't matter for other dates; overlapping bookings decide.
+        status: { notIn: ['maintenance', 'out_of_service'] },
         roomType: {
           hotel: {
             status: 'approved',
@@ -199,6 +200,7 @@ export async function GET(request: NextRequest) {
             AND: [
               { checkIn: { lt: checkOut } },
               { checkOut: { gt: checkIn } },
+              { status: { notIn: ['cancelled', 'no_show'] } },
             ],
           },
         },

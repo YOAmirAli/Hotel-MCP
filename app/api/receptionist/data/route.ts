@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { prisma } from '@/lib/db/prisma'
 import { verifyToken } from '@/lib/auth/jwt'
+import { checkOutRoom, notifyBookingConfirmed, onRoomStatusChanged } from '@/lib/automation/events'
+import { localToday } from '@/lib/automation/time'
 
 export async function GET(request: NextRequest) {
   try {
@@ -72,12 +74,16 @@ export async function GET(request: NextRequest) {
     // Flatten rooms & floor structure with live calculated status & active booking attached
     const allRooms = hotel.roomTypes.flatMap((rt) =>
       rt.rooms.map((room) => {
-        const activeBooking = room.bookings.find(
+        // Prefer the stay that has already started; otherwise the next upcoming reservation.
+        const today = localToday().getTime()
+        const liveBookings = room.bookings.filter(
           (b) => b.status === 'confirmed' || b.status === 'checked_in'
         )
+        const activeBooking =
+          liveBookings.find((b) => new Date(b.checkIn).getTime() <= today) || liveBookings[liveBookings.length - 1]
 
         let computedStatus = room.status
-        if (room.status !== 'maintenance' && room.status !== 'out_of_service') {
+        if (room.status !== 'maintenance' && room.status !== 'out_of_service' && room.status !== 'cleaning') {
           computedStatus = activeBooking ? 'occupied' : 'available'
         }
 
@@ -273,6 +279,9 @@ export async function POST(request: NextRequest) {
 
     const guestId = guestUser.guest!.id
 
+    // A walk-in whose stay starts today is already at the desk: check them in straight away.
+    const startsToday = new Date(start.toISOString().slice(0, 10) + 'T00:00:00.000Z').getTime() <= localToday().getTime()
+
     // Create booking and set room occupied
     const booking = await prisma.$transaction(async (tx) => {
       const newBooking = await tx.booking.create({
@@ -282,16 +291,19 @@ export async function POST(request: NextRequest) {
           checkIn: start,
           checkOut: end,
           totalAmount: totalPrice,
-          status: 'confirmed',
+          status: startsToday ? 'checked_in' : 'confirmed',
+          checkedInAt: startsToday ? new Date() : null,
           paymentStatus: 'paid',
         },
       })
 
       // Update room status
-      await tx.room.update({
-        where: { id: room.id },
-        data: { status: 'occupied' },
-      })
+      if (startsToday) {
+        await tx.room.update({
+          where: { id: room.id },
+          data: { status: 'occupied' },
+        })
+      }
 
       // Record payment
       await tx.payment.create({
@@ -306,6 +318,9 @@ export async function POST(request: NextRequest) {
 
       return newBooking
     })
+
+    // Automation #1: confirmation to the guest
+    await notifyBookingConfirmed(booking.id)
 
     return NextResponse.json({
       success: true,
@@ -347,8 +362,9 @@ export async function PATCH(request: NextRequest) {
       }
 
       const activeBooking = await prisma.booking.findFirst({
-        where: { roomId: Number(roomId), status: { in: ['confirmed', 'checked_in'] } },
+        where: { roomId: Number(roomId), status: { in: ['confirmed', 'checked_in'] }, checkIn: { lte: localToday() } },
         include: { guest: true },
+        orderBy: { checkIn: 'desc' },
       })
 
       if (activeBooking && activeBooking.guest) {
@@ -370,20 +386,19 @@ export async function PATCH(request: NextRequest) {
         })
       }
 
-      await prisma.$transaction([
-        prisma.room.update({
-          where: { id: Number(roomId) },
-          data: { status: 'available', maintenanceNotes: null },
-        }),
-        prisma.booking.updateMany({
-          where: { roomId: Number(roomId), status: { in: ['confirmed', 'checked_in'] } },
-          data: { status: 'completed' },
-        }),
-      ])
+      await prisma.room.update({
+        where: { id: Number(roomId) },
+        data: { maintenanceNotes: null },
+      })
+      // Automation #8: completes the current stay, room -> "cleaning", housekeeping task created.
+      await checkOutRoom(Number(roomId), {
+        actor: `${payload.firstName || ''} ${payload.lastName || ''}`.trim() || payload.email,
+        notes: remarks.trim(),
+      })
 
       return NextResponse.json({
         success: true,
-        message: `Guest checked out successfully! Check-out remarks recorded: "${remarks.trim()}". Room status released to VACANT / Available.`,
+        message: `Guest checked out successfully! Check-out remarks recorded: "${remarks.trim()}". Room is now being cleaned.`,
       })
     }
 
@@ -438,6 +453,7 @@ export async function PATCH(request: NextRequest) {
         return NextResponse.json({ error: 'Room ID and status are required' }, { status: 400 })
       }
 
+      const previousRoom = await prisma.room.findUnique({ where: { id: Number(roomId) } })
       const updatedRoom = await prisma.room.update({
         where: { id: Number(roomId) },
         data: {
@@ -445,6 +461,8 @@ export async function PATCH(request: NextRequest) {
           ...(maintenanceNotes !== undefined && { maintenanceNotes: maintenanceNotes ? maintenanceNotes.trim() : null }),
         },
       })
+      // Automation #9: keep housekeeping tasks in step with manual status changes
+      if (previousRoom) await onRoomStatusChanged(updatedRoom.id, previousRoom.status, updatedRoom.status, payload.email)
 
       return NextResponse.json({
         success: true,

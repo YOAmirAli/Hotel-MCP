@@ -193,6 +193,8 @@ model Booking {
   status        String   @default("pending")
   totalAmount   Float    @map("total_amount")
   paymentStatus String   @default("unpaid") @map("payment_status")
+  checkedInAt   DateTime? @map("checked_in_at")
+  checkedOutAt  DateTime? @map("checked_out_at")
   createdAt     DateTime @default(now()) @map("created_at")
   updatedAt     DateTime @updatedAt @map("updated_at")
   guest         Guest    @relation(fields: [guestId], references: [id])
@@ -311,4 +313,21 @@ model StaffMessage {
   hotel       Hotel     @relation(fields: [hotelId], references: [id], onDelete: Cascade)
 
   @@map("staff_messages")
+}
+
+// Automation run log: one row per automated action (reminder sent, booking auto-cancelled, ...).
+// The unique (type, bookingId) pair guarantees each booking gets each automated action at most once.
+model AutomationLog {
+  id         Int      @id @default(autoincrement())
+  type       String   @db.VarChar(50) // booking_confirmed, checkin_reminder, checkout_reminder, review_request, booking_cancelled, auto_cancelled, no_show, auto_checkout, room_occupied, room_released, housekeeping_created, housekeeping_done, system_initialized
+  bookingId  Int?     @map("booking_id")
+  roomId     Int?     @map("room_id")
+  hotelId    Int?     @map("hotel_id")
+  status     String   @default("done") @db.VarChar(20) // done, sent, simulated, failed, skipped
+  detail     String?  @db.Text
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  @@unique([type, bookingId])
+  @@index([createdAt])
+  @@map("automation_logs")
 }

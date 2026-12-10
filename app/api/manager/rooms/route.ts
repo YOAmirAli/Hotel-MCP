@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { prisma } from '@/lib/db/prisma'
 import { verifyToken } from '@/lib/auth/jwt'
+import { onRoomStatusChanged } from '@/lib/automation/events'
 
 export async function POST(request: NextRequest) {
   try {
@@ -108,6 +109,8 @@ export async function PATCH(request: NextRequest) {
       where: { id: room.id },
       data: updateData,
     })
+    // Automation #9: keep housekeeping tasks in step with manual status changes
+    await onRoomStatusChanged(updated.id, room.status, updated.status, payload.email)
 
     return NextResponse.json({
       success: true,

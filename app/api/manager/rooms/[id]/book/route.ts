@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { prisma } from '@/lib/db/prisma'
 import { verifyToken } from '@/lib/auth/jwt'
+import { checkOutRoom, notifyBookingConfirmed } from '@/lib/automation/events'
+import { localToday } from '@/lib/automation/time'
 
 export async function POST(
   request: NextRequest,
@@ -88,6 +90,9 @@ export async function POST(
 
     const amount = totalAmount ? Number(totalAmount) : room.roomType.basePrice * 2
 
+    // A walk-in whose stay starts today is already at the desk: check them in straight away.
+    const startsToday = new Date(checkIn.toISOString().slice(0, 10) + 'T00:00:00.000Z').getTime() <= localToday().getTime()
+
     // Create booking and update room status to 'occupied'
     const result = await prisma.$transaction(async (tx) => {
       const booking = await tx.booking.create({
@@ -96,20 +101,26 @@ export async function POST(
           roomId: room.id,
           checkIn,
           checkOut,
-          status: 'confirmed',
+          status: startsToday ? 'checked_in' : 'confirmed',
+          checkedInAt: startsToday ? new Date() : null,
           paymentStatus: 'paid',
           totalAmount: amount,
         },
         include: { guest: true },
       })
 
-      await tx.room.update({
-        where: { id: roomId },
-        data: { status: 'occupied' },
-      })
+      if (startsToday) {
+        await tx.room.update({
+          where: { id: roomId },
+          data: { status: 'occupied' },
+        })
+      }
 
       return booking
     })
+
+    // Automation #1: confirmation to the guest (skipped for placeholder walk-in contacts)
+    await notifyBookingConfirmed(result.id)
 
     return NextResponse.json({
       success: true,
@@ -157,53 +168,46 @@ export async function DELETE(
       )
     }
 
+    // The stay currently in the room (future reservations for this room are not touched).
     const activeBooking = await prisma.booking.findFirst({
       where: {
         roomId,
         status: { in: ['confirmed', 'pending', 'checked_in', 'occupied'] },
+        checkIn: { lte: localToday() },
       },
       include: { guest: true },
+      orderBy: { checkIn: 'desc' },
     })
 
-    // Release active bookings on this room and set status back to 'available'
-    await prisma.$transaction(async (tx) => {
-      if (activeBooking && activeBooking.guest) {
-        const prevPrefs =
-          activeBooking.guest.preferences && typeof activeBooking.guest.preferences === 'object'
-            ? (activeBooking.guest.preferences as any)
-            : {}
+    if (activeBooking && activeBooking.guest) {
+      const prevPrefs =
+        activeBooking.guest.preferences && typeof activeBooking.guest.preferences === 'object'
+          ? (activeBooking.guest.preferences as any)
+          : {}
 
-        await tx.guest.update({
-          where: { id: activeBooking.guestId },
-          data: {
-            preferences: {
-              ...prevPrefs,
-              checkoutRemarks: bodyRemarks.trim() || 'Checked out by staff.',
-              checkedOutByRole: payload.role,
-              checkedOutByEmail: payload.email || 'staff@luxestay.com',
-              checkedOutAt: new Date().toISOString(),
-            },
+      await prisma.guest.update({
+        where: { id: activeBooking.guestId },
+        data: {
+          preferences: {
+            ...prevPrefs,
+            checkoutRemarks: bodyRemarks.trim() || 'Checked out by staff.',
+            checkedOutByRole: payload.role,
+            checkedOutByEmail: payload.email || 'staff@luxestay.com',
+            checkedOutAt: new Date().toISOString(),
           },
-        })
-      }
-
-      await tx.booking.updateMany({
-        where: {
-          roomId,
-          status: { in: ['confirmed', 'pending', 'checked_in', 'occupied'] },
         },
-        data: { status: 'completed' },
       })
+    }
 
-      await tx.room.update({
-        where: { id: roomId },
-        data: { status: 'available' },
-      })
+    // Automation #8: completes the stay, sets the room to "cleaning" and opens a housekeeping task.
+    await checkOutRoom(roomId, {
+      actor: `${payload.firstName || ''} ${payload.lastName || ''}`.trim() || payload.email,
+      notes: bodyRemarks.trim() || undefined,
     })
 
     return NextResponse.json({
       success: true,
-      message: 'Room checked-out and released back to Vacant (Green)!',
+      message: 'Guest checked out. Room is now being cleaned and becomes available once it is marked cleaned.',
     })
   } catch (error) {
     console.error('Release room error:', error)

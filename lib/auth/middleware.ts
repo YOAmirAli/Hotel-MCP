@@ -32,6 +32,9 @@ const publicPaths = [
   '/api/rooms/featured',
   '/api/bookings',
   '/api/upload',
+  '/review',
+  '/api/reviews', // access controlled by the signed token in the review link
+  '/api/cron', // access controlled by CRON_SECRET inside the route
 ]
 
 // Role-based route access
