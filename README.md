@@ -7,7 +7,7 @@ LuxeStay is a full-stack web application for searching, booking and paying for h
 ## Roles
 
 | Role | What they can do |
-|---|---|
+|------|------------------|
 | Guest | Sign up (e-mail OTP), search rooms, book and pay, cancel with a refund rule, order dining, leave a review |
 | Receptionist | Live room status grid, walk-in bookings, check-in and check-out, messages to the manager |
 | Hotel Manager | Rooms and room types, 2D building view, approve receptionists and discounts, expenses and PDF reports |
