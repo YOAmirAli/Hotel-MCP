@@ -95,6 +95,6 @@ Screenshots of the running website will be added to `docs/screenshots/` for Assi
 | Usman Tariq | 01-131232-071 |
 | Hussain Ahmad | 01-131232-030 |
 
-Instructor: Engr. Saad Mazhar Khan
+Instructor: Engineer Saad Mazhar Khan
 
 GOOD LUCK ._.
