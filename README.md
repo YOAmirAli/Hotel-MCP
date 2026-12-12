@@ -90,7 +90,7 @@ Screenshots of the running website will be added to `docs/screenshots/` for Assi
 ## Group members
 
 | Name | Enrollment |
-|---|---|
+|------|------------|
 | Amir Ali | 01-131232-011 |
 | Usman Tariq | 01-131232-071 |
 | Hussain Ahmad | 01-131232-030 |
