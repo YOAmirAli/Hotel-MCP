@@ -91,8 +91,8 @@ The tests need no database or `.env`; the route tests replace the database with 
 
 All Assignment 3 documents are in [`docs/assignment-3/`](docs/assignment-3/):
 
-- `LuxeStay_Assignment3.pdf` – the complete submission (proposal, SRS, SDS, prototype, Git plan)
-- `SRS.pdf`, `SDS.pdf` and `Low_Fidelity_Prototype.pdf` – the same parts as separate files
+- `assignment 3.pdf` – the complete submission (proposal, SRS, SDS, prototype, Git plan)
+- `SRS.pdf`, `SDS.pdf` and `low fidelity prototype.pdf` – the same parts as separate files
 
 Assignment 4 documents are in [`docs/assignment-4/`](docs/assignment-4/):
 
