@@ -91,13 +91,13 @@ export default function HomePage() {
           <div className="flex flex-wrap items-center justify-center gap-5">
             <Link
               href="/dashboard"
-              className="inline-block bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-400 hover:to-amber-500 text-slate-950 px-10 py-5 rounded-full font-bold text-sm tracking-[0.15em] uppercase transition-all duration-300 shadow-xl shadow-amber-500/20"
+              className="inline-block bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-400 hover:to-amber-500 text-slate-950 px-10 py-5 rounded-full font-bold text-sm tracking-[0.15em] uppercase transition-all duration-300 shadow-xl shadow-amber-500/20 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-amber-300"
             >
               Explore Hotels
             </Link>
             <Link
               href="/rooms"
-              className="inline-block bg-white/15 backdrop-blur-sm text-white px-10 py-5 rounded-full font-medium text-sm tracking-[0.15em] uppercase hover:bg-white/25 transition-all duration-300 border border-white/20"
+              className="inline-block bg-white/15 backdrop-blur-sm text-white px-10 py-5 rounded-full font-medium text-sm tracking-[0.15em] uppercase hover:bg-white/25 transition-all duration-300 border border-white/20 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-amber-300"
             >
               Browse Rooms
             </Link>
