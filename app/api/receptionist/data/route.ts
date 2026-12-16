@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { prisma } from '@/lib/db/prisma'
-import { verifyToken } from '@/lib/auth/jwt'
+import { verifyToken, hashPassword } from '@/lib/auth/jwt'
+import { randomBytes } from 'crypto'
 import { checkOutRoom, notifyBookingConfirmed, onRoomStatusChanged } from '@/lib/automation/events'
 import { localToday } from '@/lib/automation/time'
 
@@ -231,7 +232,9 @@ export async function POST(request: NextRequest) {
       guestUser = await prisma.user.create({
         data: {
           email: guestEmail.toLowerCase().trim(),
-          password: 'walkinpassword123',
+          // Walk-in guests never log in with this; a random hashed value means nobody can.
+          // They can set their own password later through "forgot password".
+          password: hashPassword(randomBytes(24).toString('hex')),
           firstName: guestFirstName.trim(),
           lastName: guestLastName.trim(),
           phone: guestPhone ? guestPhone.trim() : null,
