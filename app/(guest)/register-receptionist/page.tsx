@@ -59,8 +59,8 @@ export default function RegisterReceptionistPage() {
       return
     }
 
-    if (form.password.length < 6) {
-      setError('Password must be at least 6 characters long.')
+    if (form.password.length < 8) {
+      setError('Password must be at least 8 characters long.')
       return
     }
 
@@ -281,7 +281,7 @@ export default function RegisterReceptionistPage() {
                     <input
                       type="password"
                       required
-                      placeholder="At least 6 characters"
+                      placeholder="At least 8 characters"
                       value={form.password}
                       onChange={(e) => setForm({ ...form, password: e.target.value })}
                       className="w-full p-3 bg-slate-950 border border-slate-700 text-white rounded-xl text-sm outline-none focus:border-emerald-400 transition-all"

@@ -277,8 +277,8 @@ export default function RegisterHotelWizardPage() {
         setError('Please fill in all required manager and hotel details (including Hotel Property Name).')
         return false
       }
-      if (managerForm.password.length < 6) {
-        setError('Password must be at least 6 characters long.')
+      if (managerForm.password.length < 8) {
+        setError('Password must be at least 8 characters long.')
         return false
       }
       if (managerForm.password !== managerForm.confirmPassword) {

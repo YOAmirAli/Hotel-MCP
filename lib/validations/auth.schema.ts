@@ -1,24 +1,34 @@
 import { z } from 'zod'
 
+/** SRS FR-01: passwords have at least 8 characters. */
+export const PASSWORD_MIN_LENGTH = 8
+export const passwordSchema = z
+  .string()
+  .min(PASSWORD_MIN_LENGTH, `Password must be at least ${PASSWORD_MIN_LENGTH} characters`)
+  .max(128, 'Password is too long')
+
 export const loginSchema = z.object({
-  email: z.string().email(),
-  password: z.string().min(6),
+  email: z.string().email('Please enter a valid e-mail'),
+  // No length rule at login: older accounts may have shorter passwords.
+  password: z.string().min(1, 'Password is required'),
   role: z.enum(['guest', 'staff', 'admin', 'hotel_manager', 'receptionist']).optional(),
 })
 
 export const registerSchema = z.object({
-  email: z.string().email(),
-  password: z.string().min(6),
-  firstName: z.string().min(1).max(100),
-  lastName: z.string().min(1).max(100),
+  email: z.string().email('Please enter a valid e-mail'),
+  password: passwordSchema,
+  firstName: z.string().trim().min(1, 'First name is required').max(100),
+  lastName: z.string().trim().min(1, 'Last name is required').max(100),
   phone: z.string().optional(),
-  role: z.enum(['guest', 'staff', 'admin', 'hotel_manager', 'receptionist']).default('guest'),
+  // Public signup creates guests and receptionists only. Managers come from hotel
+  // registration, staff from their manager, and there is one admin.
+  role: z.enum(['guest', 'receptionist'], { message: 'You can only sign up as a guest or receptionist' }).default('guest'),
   adminSecurityKey: z.string().optional(),
 })
 
 export const hotelRegistrationSchema = z.object({
   email: z.string().email(),
-  password: z.string().min(6),
+  password: passwordSchema,
   firstName: z.string().min(1).max(100),
   lastName: z.string().min(1).max(100),
   hotelName: z.string().min(2).max(200),

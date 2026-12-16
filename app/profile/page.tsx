@@ -211,8 +211,8 @@ export default function UniversalProfilePage() {
       return
     }
 
-    if (passwords.newPassword.length < 6) {
-      showToast("error", "New password must be at least 6 characters long")
+    if (passwords.newPassword.length < 8) {
+      showToast("error", "New password must be at least 8 characters long")
       return
     }
 
@@ -505,7 +505,7 @@ export default function UniversalProfilePage() {
                   value={passwords.newPassword}
                   onChange={(e) => setPasswords({ ...passwords, newPassword: e.target.value })}
                   className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-300 rounded-xl text-xs font-medium focus:bg-white focus:ring-2 focus:ring-emerald-500 outline-none"
-                  placeholder="Min 6 characters"
+                  placeholder="Min 8 characters"
                 />
               </div>
 
