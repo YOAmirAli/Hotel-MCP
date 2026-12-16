@@ -10,6 +10,8 @@ import {
   useStripe,
   useElements,
 } from "@stripe/react-stripe-js"
+import { pricingEngine } from "@/lib/pricing"
+import { DEMO_ACCOUNTS, DEMO_PASSWORD } from "@/lib/demo-accounts"
 import { formatPrice } from "@/lib/utils/currency"
 
 // Only initialize Stripe if publishable key exists
@@ -105,7 +107,13 @@ function BookingFormContent() {
   const guests = parseInt(searchParams.get("guests") || "2")
   const price = parseFloat(searchParams.get("price") || "0")
   const total = parseFloat(searchParams.get("total") || "0")
-  const nights = parseInt(searchParams.get("nights") || "1")
+  // Same pricing rules as the server (Fri/Sat +15%, 8+ nights 10% off). The URL's total is
+  // only a fallback for links that carry no dates.
+  const hasDates = !!checkIn && !!checkOut && !isNaN(Date.parse(checkIn)) && !isNaN(Date.parse(checkOut)) && checkIn < checkOut
+  const priceQuote = hasDates && price > 0
+    ? pricingEngine.quote({ basePrice: price, checkIn: new Date(checkIn), checkOut: new Date(checkOut), roomCount: Math.max(1, roomCount) })
+    : null
+  const nights = priceQuote?.nights ?? parseInt(searchParams.get("nights") || "1")
   const roomName = searchParams.get("roomName") || "Selected Room"
 
   const [step, setStep] = useState(1)
@@ -184,10 +192,11 @@ function BookingFormContent() {
     }
   }, [])
 
+  // Preview only: the server makes the final decision (an admin anywhere, a manager only in
+  // their own hotel) and returns it as data.isComplimentary.
   const isExecutiveOrStaff =
     accountProfile.role === "admin" ||
-    accountProfile.role === "hotel_manager" ||
-    accountProfile.role === "staff"
+    accountProfile.role === "hotel_manager"
 
   // Check if name has been modified from the authenticated account profile
   const isNameChangedFromAccount =
@@ -207,8 +216,8 @@ function BookingFormContent() {
   const [error, setError] = useState("")
 
   // Inline Login for unauthenticated visitors
-  const [inlineAuthEmail, setInlineAuthEmail] = useState("guest@luxestay.com")
-  const [inlineAuthPassword, setInlineAuthPassword] = useState("guest123")
+  const [inlineAuthEmail, setInlineAuthEmail] = useState("")
+  const [inlineAuthPassword, setInlineAuthPassword] = useState("")
   const [inlineAuthLoading, setInlineAuthLoading] = useState(false)
   const [inlineAuthError, setInlineAuthError] = useState("")
 
@@ -283,18 +292,20 @@ function BookingFormContent() {
 
   const baseRoomTotal = isExecutiveOrStaff
     ? 0
+    : priceQuote
+    ? priceQuote.total
     : total > 0
     ? total
     : price * nights * Math.max(1, roomCount)
 
-  const calculateTotal = () => {
-    if (isExecutiveOrStaff) return 0
-    let totalServices = 0
-    if (selectedServices.breakfast) totalServices += servicePrices.breakfast
-    if (selectedServices.airport) totalServices += servicePrices.airport
-    if (selectedServices.lateCheckout) totalServices += servicePrices.lateCheckout
-    return baseRoomTotal + totalServices
-  }
+  // Add-on services are paid at the hotel. They are listed in the summary and sent to the
+  // hotel with the booking, but they are not part of the booking total charged now.
+  const chosenAddOns = [
+    selectedServices.breakfast && { name: `Gourmet breakfast (${nights} days)`, price: servicePrices.breakfast },
+    selectedServices.airport && { name: "Airport chauffeur transfer", price: servicePrices.airport },
+    selectedServices.lateCheckout && { name: "Late check-out (4:00 PM)", price: servicePrices.lateCheckout },
+  ].filter((a): a is { name: string; price: number } => Boolean(a))
+  const payAtHotelTotal = chosenAddOns.reduce((sum, a) => sum + a.price, 0)
 
   // Handle switching recipient type
   const handleRecipientChange = (type: "myself" | "someone_else") => {
@@ -372,6 +383,7 @@ function BookingFormContent() {
           bookerName: accountProfile.isLoggedIn ? `${accountProfile.firstName} ${accountProfile.lastName}`.trim() : undefined,
           bookerUserId: accountProfile.isLoggedIn ? accountProfile.userId : undefined,
           bookerRole: accountProfile.role || "guest",
+          requestedServices: chosenAddOns.length > 0 ? chosenAddOns : undefined,
           requestedDiscount: wantDiscountRequest ? discountPercentage : undefined,
           discountReason: wantDiscountRequest ? (discountReason.trim() || "Special stay discount request") : undefined,
         }),
@@ -383,7 +395,7 @@ function BookingFormContent() {
       }
 
       // 2. If Executive/Staff or Stripe not enabled, redirect immediately
-      if (isExecutiveOrStaff || !process.env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY || !stripeRef) {
+      if (bookingData.data.isComplimentary || !process.env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY || !stripeRef) {
         router.push(`/booking/success?bookingId=${bookingData.data.bookingId}`)
         return
       }
@@ -551,7 +563,7 @@ function BookingFormContent() {
                     <div className="grid grid-cols-3 gap-2">
                       <button
                         type="button"
-                        onClick={() => handleInlineLogin(undefined, "guest@luxestay.com", "guest123")}
+                        onClick={() => handleInlineLogin(undefined, DEMO_ACCOUNTS.guest, DEMO_PASSWORD)}
                         className="p-2.5 bg-slate-800 hover:bg-emerald-950 border border-slate-700 hover:border-emerald-500 rounded-xl text-center transition-all cursor-pointer group"
                       >
                         <span className="text-xs block">👤</span>
@@ -560,7 +572,7 @@ function BookingFormContent() {
 
                       <button
                         type="button"
-                        onClick={() => handleInlineLogin(undefined, "manager@grandislamabad.com", "manager123")}
+                        onClick={() => handleInlineLogin(undefined, DEMO_ACCOUNTS.manager, DEMO_PASSWORD)}
                         className="p-2.5 bg-slate-800 hover:bg-emerald-950 border border-slate-700 hover:border-emerald-500 rounded-xl text-center transition-all cursor-pointer group"
                       >
                         <span className="text-xs block">🏢</span>
@@ -569,7 +581,7 @@ function BookingFormContent() {
 
                       <button
                         type="button"
-                        onClick={() => handleInlineLogin(undefined, "amirayub011@gmail.com", "1234567")}
+                        onClick={() => handleInlineLogin(undefined, DEMO_ACCOUNTS.admin, DEMO_PASSWORD)}
                         className="p-2.5 bg-slate-800 hover:bg-emerald-950 border border-slate-700 hover:border-emerald-500 rounded-xl text-center transition-all cursor-pointer group"
                       >
                         <span className="text-xs block">👑</span>
@@ -627,7 +639,7 @@ function BookingFormContent() {
                   <div className="text-center text-xs text-slate-400 pt-1">
                     <span>New to LuxeStay? </span>
                     <Link
-                      href={`/signup?redirect=${encodeURIComponent(typeof window !== 'undefined' ? window.location.pathname + window.location.search : '/booking')}`}
+                      href={`/signup?redirect=${encodeURIComponent(`/booking?${searchParams.toString()}`)}`}
                       className="text-emerald-400 font-bold hover:underline"
                     >
                       Create Account
@@ -787,7 +799,7 @@ function BookingFormContent() {
                 <p className="text-sm text-gray-600">
                   {isExecutiveOrStaff
                     ? "All luxury enhancements and dining amenities are 100% complimentary for executive staff."
-                    : "Select luxury add-on services tailored for your visit."}
+                    : "Select luxury add-on services tailored for your visit. Add-ons are paid at the hotel and are not included in your booking total."}
                 </p>
               </div>
               <div className="space-y-4">
@@ -948,7 +960,7 @@ function BookingFormContent() {
                       </div>
                       {selectedServices.breakfast && (
                         <div className="flex justify-between">
-                          <span className="text-gray-600">Gourmet Breakfast ({nights} Days)</span>
+                          <span className="text-gray-600">Gourmet Breakfast ({nights} Days) <span className="text-xs text-amber-600 font-semibold">· pay at hotel</span></span>
                           <span className="font-bold text-gray-900">
                             {isExecutiveOrStaff ? 'PKR 0 (Free)' : formatPrice(servicePrices.breakfast)}
                           </span>
@@ -956,7 +968,7 @@ function BookingFormContent() {
                       )}
                       {selectedServices.airport && (
                         <div className="flex justify-between">
-                          <span className="text-gray-600">Airport Chauffeur Transfer</span>
+                          <span className="text-gray-600">Airport Chauffeur Transfer <span className="text-xs text-amber-600 font-semibold">· pay at hotel</span></span>
                           <span className="font-bold text-gray-900">
                             {isExecutiveOrStaff ? 'PKR 0 (Free)' : formatPrice(servicePrices.airport)}
                           </span>
@@ -964,7 +976,7 @@ function BookingFormContent() {
                       )}
                       {selectedServices.lateCheckout && (
                         <div className="flex justify-between">
-                          <span className="text-gray-600">Late Check-out (4:00 PM)</span>
+                          <span className="text-gray-600">Late Check-out (4:00 PM) <span className="text-xs text-amber-600 font-semibold">· pay at hotel</span></span>
                           <span className="font-bold text-gray-900">
                             {isExecutiveOrStaff ? 'PKR 0 (Free)' : formatPrice(servicePrices.lateCheckout)}
                           </span>
@@ -973,9 +985,15 @@ function BookingFormContent() {
                       <div className="flex justify-between pt-4 border-t border-gray-200 mt-4">
                         <span className="text-base font-bold text-gray-900">Total Amount</span>
                         <span className="text-xl font-bold text-emerald-600">
-                          {isExecutiveOrStaff ? 'PKR 0 (Complimentary Stay)' : formatPrice(calculateTotal())}
+                          {isExecutiveOrStaff ? 'PKR 0 (Complimentary Stay)' : formatPrice(baseRoomTotal)}
                         </span>
                       </div>
+                      {!isExecutiveOrStaff && payAtHotelTotal > 0 && (
+                        <div className="flex justify-between text-xs text-gray-500">
+                          <span>Add-ons, paid at the hotel (not included above)</span>
+                          <span className="font-semibold">{formatPrice(payAtHotelTotal)}</span>
+                        </div>
+                      )}
                     </div>
                   </div>
 

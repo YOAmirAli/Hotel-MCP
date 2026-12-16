@@ -1,5 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { prisma } from '@/lib/db/prisma'
+import { getAuthFromRequest } from '@/lib/auth/get-user'
+import { canAccessBooking } from '@/lib/auth/booking-access'
 
 export async function GET(
   request: NextRequest,
@@ -30,6 +32,15 @@ export async function GET(
 
     if (!booking) {
       return NextResponse.json({ error: 'Booking not found' }, { status: 404 })
+    }
+
+    // Guest details are private: only the guest, their hotel's staff or the admin may see them
+    const auth = getAuthFromRequest(request)
+    if (!auth) {
+      return NextResponse.json({ error: 'Please log in to continue' }, { status: 401 })
+    }
+    if (!canAccessBooking(auth, booking)) {
+      return NextResponse.json({ error: 'You can only view your own bookings' }, { status: 403 })
     }
 
     return NextResponse.json({ success: true, data: booking })

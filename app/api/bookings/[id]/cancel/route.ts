@@ -1,15 +1,18 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { prisma } from '@/lib/db/prisma'
-import { verifyToken } from '@/lib/auth/jwt'
 import { notifyBookingCancelled } from '@/lib/automation/events'
+import { requireUser } from '@/lib/auth/get-user'
+import { canAccessBooking } from '@/lib/auth/booking-access'
+import { calculateRefund } from '@/lib/pricing'
+import { ForbiddenError, NotFoundError, ValidationError, withErrorHandling } from '@/lib/errors'
 
-export async function POST(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
-  try {
+export const POST = withErrorHandling(async (request: NextRequest, { params }: { params: Promise<{ id: string }> }) => {
+    const auth = requireUser(request)
     const { id } = await params
     const bookingId = parseInt(id, 10)
 
     if (isNaN(bookingId)) {
-      return NextResponse.json({ error: 'Invalid booking ID' }, { status: 400 })
+      throw new ValidationError('Invalid booking ID')
     }
 
     const body = await request.json().catch(() => ({}))
@@ -17,7 +20,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     const finalReason = (cancellationReason || reason || '').trim()
 
     if (!finalReason) {
-      return NextResponse.json({ error: 'Mandatory cancellation reason is required to cancel this reservation.' }, { status: 400 })
+      throw new ValidationError('Mandatory cancellation reason is required to cancel this reservation.')
     }
 
     const booking = await prisma.booking.findUnique({
@@ -37,30 +40,25 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     })
 
     if (!booking) {
-      return NextResponse.json({ error: 'Booking reservation not found' }, { status: 404 })
+      throw new NotFoundError('Booking reservation not found')
+    }
+
+    if (!canAccessBooking(auth, booking)) {
+      throw new ForbiddenError('You can only manage your own bookings')
     }
 
     if (booking.status === 'cancelled') {
-      return NextResponse.json({ error: 'This reservation is already cancelled.' }, { status: 400 })
+      throw new ValidationError('This reservation is already cancelled.')
+    }
+    if (booking.status === 'checked_in' || booking.status === 'checked_out') {
+      throw new ValidationError('A stay that has already started cannot be cancelled.')
     }
 
-    // 1-HOUR CANCELLATION REFUND RULE
-    const now = new Date()
-    const checkInTime = new Date(booking.checkIn)
-    const timeUntilCheckInMs = checkInTime.getTime() - now.getTime()
-    const ONE_HOUR_MS = 60 * 60 * 1000
-
-    let refundPercentage = 100
-    let cancellationFeePercentage = 0
-
-    // If cancelled within 1 hour of check-in time (or after check-in time)
-    if (timeUntilCheckInMs <= ONE_HOUR_MS) {
-      refundPercentage = 70
-      cancellationFeePercentage = 30
-    }
-
-    const refundAmount = Math.round((booking.totalAmount * refundPercentage) / 100)
-    const feeAmount = booking.totalAmount - refundAmount
+    // 1-HOUR CANCELLATION REFUND RULE (BR-04)
+    const { refundPercentage, cancellationFeePercentage, refundAmount, feeAmount } = calculateRefund(
+      booking.totalAmount,
+      new Date(booking.checkIn)
+    )
 
     // Update booking status to cancelled
     const updatedBooking = await prisma.booking.update({
@@ -150,8 +148,4 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
         reason: finalReason,
       },
     })
-  } catch (error: any) {
-    console.error('Error cancelling booking:', error)
-    return NextResponse.json({ error: error?.message || 'Failed to cancel reservation' }, { status: 500 })
-  }
-}
+})

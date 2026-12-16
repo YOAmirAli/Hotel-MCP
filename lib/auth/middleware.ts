@@ -1,6 +1,16 @@
 import { NextResponse } from 'next/server'
 import type { NextRequest } from 'next/server'
 import { verifyToken } from './jwt'
+import { createUserAccount } from '@/lib/domain/users'
+
+/** Identity headers set by this proxy. A client must never be able to supply them itself. */
+const IDENTITY_HEADERS = ['x-user-id', 'x-user-role', 'x-hotel-id', 'x-user-email']
+
+function withoutIdentityHeaders(request: NextRequest): Headers {
+  const headers = new Headers(request.headers)
+  for (const name of IDENTITY_HEADERS) headers.delete(name)
+  return headers
+}
 
 // Public routes (no auth needed)
 const publicPaths = [
@@ -37,20 +47,12 @@ const publicPaths = [
   '/api/cron', // access controlled by CRON_SECRET inside the route
 ]
 
-// Role-based route access
-const roleRoutes = {
-  admin: ['/admin', '/api/admin'],
-  hotel_manager: ['/manager', '/api/manager'],
-  receptionist: ['/receptionist', '/api/receptionist'],
-  staff: ['/staff', '/api/staff'],
-}
-
 export function authMiddleware(request: NextRequest) {
   const { pathname } = request.nextUrl
 
   // Allow public paths
   if (publicPaths.some(path => pathname === path || pathname.startsWith(path + '/'))) {
-    return NextResponse.next()
+    return NextResponse.next({ request: { headers: withoutIdentityHeaders(request) } })
   }
 
   // Get token
@@ -72,20 +74,17 @@ export function authMiddleware(request: NextRequest) {
     return NextResponse.redirect(new URL('/login', request.url))
   }
 
-  // Check role-based access
-  for (const [role, paths] of Object.entries(roleRoutes)) {
-    if (paths.some(path => pathname.startsWith(path))) {
-      if (payload.role !== role && payload.role !== 'admin') {
-        if (pathname.startsWith('/api/')) {
-          return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
-        }
-        return NextResponse.redirect(new URL('/', request.url))
-      }
+  // Role-based access: the account subclass decides which areas it may open
+  const account = createUserAccount(payload.role, payload.userId, payload.hotelId)
+  if (!account.canAccess(pathname)) {
+    if (pathname.startsWith('/api/')) {
+      return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
     }
+    return NextResponse.redirect(new URL(account.getDashboardRoute(), request.url))
   }
 
   // Attach user to headers
-  const requestHeaders = new Headers(request.headers)
+  const requestHeaders = withoutIdentityHeaders(request)
   requestHeaders.set('x-user-id', String(payload.userId))
   requestHeaders.set('x-user-role', payload.role)
   if (payload.hotelId) {

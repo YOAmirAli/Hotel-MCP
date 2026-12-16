@@ -3,6 +3,7 @@
 import { useState, useEffect, Suspense } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
 import Link from 'next/link'
+import { DEMO_PASSWORD } from '@/lib/demo-accounts'
 
 function LoginForm() {
   const router = useRouter()
@@ -287,7 +288,7 @@ function LoginForm() {
                       type="button"
                       onClick={() => {
                         setEmail('demo.manager@luxestay.com')
-                        setPassword('Password123!')
+                        setPassword(DEMO_PASSWORD)
                       }}
                       className="p-2 rounded-xl bg-slate-50 hover:bg-emerald-50 text-slate-700 hover:text-emerald-900 border border-slate-200 text-[11px] font-bold transition-all text-left flex items-center gap-1.5 cursor-pointer"
                     >
@@ -299,7 +300,7 @@ function LoginForm() {
                       type="button"
                       onClick={() => {
                         setEmail('admin@luxestay.com')
-                        setPassword('Password123!')
+                        setPassword(DEMO_PASSWORD)
                       }}
                       className="p-2 rounded-xl bg-slate-50 hover:bg-slate-100 text-slate-700 hover:text-slate-900 border border-slate-200 text-[11px] font-bold transition-all text-left flex items-center gap-1.5 cursor-pointer"
                     >
@@ -311,7 +312,7 @@ function LoginForm() {
                       type="button"
                       onClick={() => {
                         setEmail('demo.receptionist@luxestay.com')
-                        setPassword('Password123!')
+                        setPassword(DEMO_PASSWORD)
                       }}
                       className="p-2 rounded-xl bg-slate-50 hover:bg-teal-50 text-slate-700 hover:text-teal-900 border border-slate-200 text-[11px] font-bold transition-all text-left flex items-center gap-1.5 cursor-pointer"
                     >
@@ -323,7 +324,7 @@ function LoginForm() {
                       type="button"
                       onClick={() => {
                         setEmail('demo.guest@luxestay.com')
-                        setPassword('Password123!')
+                        setPassword(DEMO_PASSWORD)
                       }}
                       className="p-2 rounded-xl bg-slate-50 hover:bg-amber-50 text-slate-700 hover:text-amber-900 border border-slate-200 text-[11px] font-bold transition-all text-left flex items-center gap-1.5 cursor-pointer"
                     >

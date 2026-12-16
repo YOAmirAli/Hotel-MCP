@@ -118,8 +118,8 @@ export async function PATCH(request: NextRequest) {
         return NextResponse.json({ error: 'Incorrect current password. Password change denied.' }, { status: 401 })
       }
 
-      if (newPassword.length < 6) {
-        return NextResponse.json({ error: 'New password must be at least 6 characters long' }, { status: 400 })
+      if (newPassword.length < 8) {
+        return NextResponse.json({ error: 'New password must be at least 8 characters long' }, { status: 400 })
       }
 
       const hashedPassword = await bcrypt.hash(newPassword, 10)

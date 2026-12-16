@@ -74,18 +74,43 @@ npm run dev                # http://localhost:3000
 
 Use `npm run db:studio` to browse the data in Prisma Studio.
 
+The whole database as one plain SQL script (15 tables, keys and indexes) is in [`prisma/schema.sql`](prisma/schema.sql). It is generated from the Prisma schema with `npx prisma migrate diff --from-empty --to-schema-datamodel prisma/schema.prisma --script`, and can be run with `psql -f prisma/schema.sql`.
+
+After seeding, the login page has quick-login buttons for a demo guest, receptionist, manager and admin.
+
+## Tests
+
+```bash
+npm test             # 50 Vitest tests: pricing, refunds, errors, auth and booking routes
+npx tsc --noEmit     # TypeScript type check
+```
+
+The tests need no database or `.env`; the route tests replace the database with mocks.
+
 ## Documentation
 
 All Assignment 3 documents are in [`docs/assignment-3/`](docs/assignment-3/):
 
-- `LuxeStay_Assignment3.pdf` – the complete submission (proposal, SRS, SDS, prototype, Git plan)
-- `SRS.pdf`, `SDS.pdf` and `Low_Fidelity_Prototype.pdf` – the same parts as separate files
+- `assignment 3.pdf` – the complete submission (proposal, SRS, SDS, prototype, Git plan)
+- `SRS.pdf`, `SDS.pdf` and `low fidelity prototype.pdf` – the same parts as separate files
+
+Assignment 4 documents are in [`docs/assignment-4/`](docs/assignment-4/):
+
+- `LuxeStay-Assignment4-Report.pdf` – the full project report
+- `LuxeStay-Assignment4-Slides.pptx` – presentation slides
+- `Testing-and-Bug-Log.md` – test table, bug log (each bug linked to its commit) and refactoring
+- `SRS-SDS-Changes.md` – changes to the SRS and SDS since Assignment 3 (version 1.1), with reasons
+- `Prototype-Conformance.md` – high-fidelity prototype link and how the website differs from it
 
 Weekly progress is recorded in [`PROGRESS_LOG.md`](PROGRESS_LOG.md).
 
 ## Screenshots
 
-Screenshots of the running website will be added to `docs/screenshots/` for Assignment 4. Until then, see the wireframes in `docs/assignment-3/Low_Fidelity_Prototype.pdf`.
+Screenshots of the running website, one per main page and role, are in [`docs/screenshots/`](docs/screenshots/).
+
+| Home | Room details | Front desk |
+|---|---|---|
+| ![Home](docs/screenshots/01-home.jpg) | ![Room details](docs/screenshots/03-room-details.jpg) | ![Front desk](docs/screenshots/07-front-desk.jpg) |
 
 ## Group members
 
