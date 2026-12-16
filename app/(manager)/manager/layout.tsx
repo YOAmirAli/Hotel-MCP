@@ -7,7 +7,7 @@ import Link from 'next/link'
 interface NavItem {
   label: string
   href: string
-  icon: 'dashboard' | 'building' | 'hotel' | 'bed' | 'food' | 'calendar' | 'frontdesk' | 'settings' | 'expense'
+  icon: 'dashboard' | 'building' | 'hotel' | 'bed' | 'food' | 'calendar' | 'frontdesk' | 'settings' | 'expense' | 'chart'
   badgeKey?: 'discounts' | 'receptionists' | 'food'
 }
 
@@ -18,6 +18,7 @@ const navItems: NavItem[] = [
   { label: 'Front Desk Operations', href: '/receptionist', icon: 'frontdesk' },
   { label: 'Staff & Receptionists', href: '/manager/receptionists', icon: 'frontdesk', badgeKey: 'receptionists' },
   { label: 'Expense Tracking', href: '/manager/expenses', icon: 'expense' },
+  { label: 'Analytics & Reports', href: '/manager/analytics', icon: 'chart' },
   { label: 'Hotel Profile', href: '/manager/hotel-profile', icon: 'hotel' },
   { label: 'Room Inventory', href: '/manager/rooms', icon: 'bed' },
   { label: 'Dining & Food Menu', href: '/manager/food', icon: 'food', badgeKey: 'food' },
@@ -72,6 +73,12 @@ function renderNavIcon(type: NavItem['icon']) {
       return (
         <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
           <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8c1.11 0 2.08.402 2.599 1M12 8V6m0 12v-2m0 0e1.11 0 2.08-.402 2.599-1M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+        </svg>
+      )
+    case 'chart':
+      return (
+        <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M4 19V5m0 14h17M8 15l4-4 3 3 5-7" />
         </svg>
       )
     case 'settings':
