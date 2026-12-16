@@ -141,7 +141,7 @@ export default function HomePage() {
               <Link
                 key={hotel.id}
                 href={`/dashboard?hotel=${hotel.id}`}
-                className="group bg-white/[0.03] rounded-3xl overflow-hidden border border-white/5 hover:border-white/15 hover:bg-white/[0.06] transition-all duration-500"
+                className="group bg-white/[0.03] rounded-3xl overflow-hidden border border-white/5 hover:border-white/15 hover:bg-white/[0.06] transition-all duration-500 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-amber-300"
               >
                 <div className="relative h-[260px] overflow-hidden">
                   <div
@@ -173,7 +173,7 @@ export default function HomePage() {
               <Link
                 key={hotel.id}
                 href={`/dashboard?hotel=${hotel.id}`}
-                className="group bg-white/[0.03] rounded-3xl overflow-hidden border border-white/5 hover:border-amber-400/40 hover:bg-white/[0.06] transition-all duration-500 hover:-translate-y-1 shadow-lg"
+                className="group bg-white/[0.03] rounded-3xl overflow-hidden border border-white/5 hover:border-amber-400/40 hover:bg-white/[0.06] transition-all duration-500 hover:-translate-y-1 shadow-lg focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-amber-300"
               >
                 <div className="relative h-[260px] overflow-hidden">
                   <div
