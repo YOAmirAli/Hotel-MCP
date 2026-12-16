@@ -1,11 +1,26 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { prisma } from '@/lib/db/prisma'
 import { mcpTools } from '@/lib/mcp/server'
+import { getAuthFromRequest } from '@/lib/auth/get-user'
+
+/** Chat commands that change the platform. Only the logged-in admin may run them. */
+const ADMIN_COMMAND = /add hotel|create hotel|new hotel|update hotel|edit hotel|change hotel|remove hotel|delete hotel|remove user|delete user|ban user|approve hotel|approve registration|reject hotel|reject registration/i
 
 export async function POST(request: NextRequest) {
   try {
     const { message, history = [] } = await request.json()
+    if (typeof message !== 'string' || !message.trim()) {
+      return NextResponse.json({ success: false, error: 'Please type a message' }, { status: 400 })
+    }
     const lower = message.toLowerCase()
+    const auth = getAuthFromRequest(request)
+
+    if (ADMIN_COMMAND.test(lower) && auth?.role !== 'admin') {
+      return NextResponse.json({
+        success: true,
+        reply: '🔒 Only the platform admin can manage hotels, users and registrations. Please log in with an admin account.',
+      })
+    }
 
     // ----- 1. NATIVE HANDLING FOR SPECIFIC ACTIONS -----
 
@@ -197,15 +212,8 @@ export async function POST(request: NextRequest) {
           reply: '⚠️ Please provide the registration ID. Example: "approve registration 123"'
         })
       }
-      const admin = await prisma.user.findFirst({ where: { role: 'admin' } })
-      if (!admin) {
-        return NextResponse.json({
-          success: true,
-          reply: '❌ No admin found to process approval.'
-        })
-      }
       try {
-        const result = await mcpTools.processRegistration(parseInt(idMatch[0]), 'approve', admin.id)
+        const result = await mcpTools.processRegistration(parseInt(idMatch[0]), 'approve', auth!.userId)
         return NextResponse.json({ success: true, reply: result.message })
       } catch (err: any) {
         return NextResponse.json({ success: true, reply: `❌ ${err.message}` })
@@ -220,15 +228,8 @@ export async function POST(request: NextRequest) {
           reply: '⚠️ Please provide the registration ID. Example: "reject registration 123"'
         })
       }
-      const admin = await prisma.user.findFirst({ where: { role: 'admin' } })
-      if (!admin) {
-        return NextResponse.json({
-          success: true,
-          reply: '❌ No admin found to process rejection.'
-        })
-      }
       try {
-        const result = await mcpTools.processRegistration(parseInt(idMatch[0]), 'reject', admin.id)
+        const result = await mcpTools.processRegistration(parseInt(idMatch[0]), 'reject', auth!.userId)
         return NextResponse.json({ success: true, reply: result.message })
       } catch (err: any) {
         return NextResponse.json({ success: true, reply: `❌ ${err.message}` })

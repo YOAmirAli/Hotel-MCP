@@ -1,6 +1,10 @@
 import { prisma } from '@/lib/db/prisma'
 import { PaymentService } from './payment.service'
 import { notifyBookingCancelled, notifyBookingConfirmed } from '@/lib/automation/events'
+import { pricingEngine } from '@/lib/pricing'
+import { overlappingBookingWhere } from '@/lib/booking/overlap'
+import { formatPayAtHotelNote } from '@/lib/booking/addons'
+import { BookingConflictError, NotFoundError, ValidationError } from '@/lib/errors'
 
 // Check if Stripe is configured
 const USE_STRIPE = !!process.env.STRIPE_SECRET_KEY
@@ -21,18 +25,15 @@ export class BookingService {
     const checkOutDate = new Date(checkOut)
 
     if (checkInDate >= checkOutDate) {
-      throw new Error('Check-in date must be before check-out date')
+      throw new ValidationError('Check-out must be after check-in')
     }
     if (checkInDate < new Date()) {
-      throw new Error('Check-in date must be in the future')
+      throw new ValidationError('Check-in date must be in the future')
     }
 
     const availableRooms = await prisma.$transaction(async (tx) => {
       const bookedRoomIds = await tx.booking.findMany({
-        where: {
-          OR: [{ checkIn: { lt: checkOutDate }, checkOut: { gt: checkInDate } }],
-          status: { notIn: ['cancelled', 'no_show'] },
-        },
+        where: overlappingBookingWhere(checkInDate, checkOutDate),
         select: { roomId: true },
         distinct: ['roomId'],
       })
@@ -65,27 +66,18 @@ export class BookingService {
       return rooms
     })
 
-    const nights = Math.ceil(
-      (checkOutDate.getTime() - checkInDate.getTime()) / (1000 * 60 * 60 * 24)
-    )
-
     return availableRooms.map((room) => {
-      const basePrice = room.roomType.basePrice
-      let total = 0
-      const current = new Date(checkInDate)
-      while (current < checkOutDate) {
-        const dayOfWeek = current.getDay()
-        const isWeekend = dayOfWeek === 0 || dayOfWeek === 6
-        const price = isWeekend ? basePrice * 1.1 : basePrice
-        total += price
-        current.setDate(current.getDate() + 1)
-      }
+      const quote = pricingEngine.quote({
+        basePrice: room.roomType.basePrice,
+        checkIn: checkInDate,
+        checkOut: checkOutDate,
+      })
 
       return {
         ...room,
-        pricePerNight: basePrice,
-        totalPrice: total,
-        nights,
+        pricePerNight: room.roomType.basePrice,
+        totalPrice: quote.total,
+        nights: quote.nights,
       }
     })
   }
@@ -106,6 +98,10 @@ export class BookingService {
     bookerName?: string
     bookerUserId?: number
     bookerRole?: string
+    /** Hotel of the booker, from the verified token (managers / receptionists). */
+    bookerHotelId?: number | null
+    /** Add-ons to pay at the hotel; saved in the booking notes, not added to the total. */
+    requestedServices?: { name: string; price: number }[]
     requestedDiscount?: number
     discountReason?: string
   }) {
@@ -124,18 +120,21 @@ export class BookingService {
       bookerName,
       bookerUserId,
       bookerRole,
+      bookerHotelId,
+      requestedServices,
       requestedDiscount,
       discountReason,
     } = data
 
+    if (isNaN(checkIn.getTime()) || isNaN(checkOut.getTime())) {
+      throw new ValidationError('Invalid check-in or check-out date')
+    }
     if (checkIn >= checkOut) {
-      throw new Error('Check-in must be before check-out')
+      throw new ValidationError('Check-out must be after check-in')
     }
     if (checkIn < new Date()) {
-      throw new Error('Check-in must be in the future')
+      throw new ValidationError('Check-in must be in the future')
     }
-
-    const isExecutiveOrStaff = bookerRole === 'admin' || bookerRole === 'hotel_manager' || bookerRole === 'staff'
 
     const result = await prisma.$transaction(async (tx) => {
       const room = await tx.room.findUnique({
@@ -150,40 +149,36 @@ export class BookingService {
       })
 
       if (!room) {
-        throw new Error('Room not found')
+        throw new NotFoundError('Room not found')
       }
       if (room.status === 'maintenance' || room.status === 'out_of_service') {
-        throw new Error('Room is currently out of service')
+        throw new ValidationError('Room is currently out of service')
+      }
+      if (room.roomType.hotel.status !== 'approved') {
+        throw new ValidationError('This hotel is not accepting bookings yet')
       }
 
       const overlapping = await tx.booking.findFirst({
-        where: {
-          roomId,
-          status: { notIn: ['cancelled', 'no_show'] },
-          OR: [{ checkIn: { lt: checkOut }, checkOut: { gt: checkIn } }],
-        },
+        where: { roomId, ...overlappingBookingWhere(checkIn, checkOut) },
       })
 
       if (overlapping) {
-        throw new Error('Room is already booked for these dates')
+        throw new BookingConflictError('Room is already booked for these dates')
       }
 
-      const basePrice = room.roomType.basePrice
-
-      let total = 0
-      if (!isExecutiveOrStaff) {
-        const current = new Date(checkIn)
-        while (current < checkOut) {
-          const dayOfWeek = current.getDay()
-          const isWeekend = dayOfWeek === 0 || dayOfWeek === 6
-          const price = isWeekend ? basePrice * 1.1 : basePrice
-          total += price
-          current.setDate(current.getDate() + 1)
-        }
-        total = total * Math.max(1, roomCount)
-      } else {
-        total = 0 // 100% Free for Admin & Manager
-      }
+      // Pricing strategy pattern: the engine picks the rule (complimentary, long stay,
+      // weekend surge or standard) and that strategy calculates the total.
+      const quote = pricingEngine.quote({
+        basePrice: room.roomType.basePrice,
+        checkIn,
+        checkOut,
+        roomCount,
+        bookerRole,
+        bookerHotelId,
+        roomHotelId: room.roomType.hotelId,
+      })
+      const total = quote.total
+      const isComplimentary = quote.strategy === 'complimentary'
 
       const existingUser = await tx.user.findUnique({
         where: { email: guestEmail },
@@ -196,9 +191,11 @@ export class BookingService {
         bookingComment: bookingComment || null,
         bookerEmail: bookerEmail || null,
         bookerName: bookerName || null,
-        notes: isExecutiveOrStaff
-          ? `[Executive / Staff Privilege: 100% Complimentary Stay (PKR 0)] ${bookingComment || ''}`
-          : bookingComment || null,
+        notes: [
+          isComplimentary ? '[Complimentary stay (PKR 0): admin, or manager in own hotel]' : '',
+          formatPayAtHotelNote(requestedServices),
+          bookingComment || '',
+        ].filter(Boolean).join(' ') || null,
         discountRequest: requestedDiscount ? {
           requestedPercentage: requestedDiscount,
           reason: discountReason || 'Special stay discount request',
@@ -244,7 +241,7 @@ export class BookingService {
           checkOut,
           totalAmount: total,
           status: 'confirmed',
-          paymentStatus: isExecutiveOrStaff || !USE_STRIPE ? 'paid' : 'unpaid',
+          paymentStatus: isComplimentary || !USE_STRIPE ? 'paid' : 'unpaid',
         },
         include: {
           guest: true,
@@ -264,7 +261,7 @@ export class BookingService {
       let clientSecret = 'complimentary_free'
       let paymentIntentId: string = 'complimentary_free'
 
-      if (USE_STRIPE && !isExecutiveOrStaff && total > 0) {
+      if (USE_STRIPE && !isComplimentary && total > 0) {
         try {
           const payment = await PaymentService.createPaymentIntent(total, 'pkr', {
             bookingId: String(newBooking.id),
@@ -293,7 +290,7 @@ export class BookingService {
         await tx.payment.create({
           data: {
             bookingId: newBooking.id,
-            stripePaymentIntentId: isExecutiveOrStaff
+            stripePaymentIntentId: isComplimentary
               ? `executive_free_${newBooking.id}_${Date.now()}`
               : `local_${newBooking.id}_${Date.now()}`,
             amount: total,
@@ -307,6 +304,7 @@ export class BookingService {
         booking: newBooking,
         clientSecret,
         paymentIntentId,
+        pricingStrategy: quote.strategy,
       }
     })
 
@@ -348,15 +346,15 @@ export class BookingService {
     })
 
     if (!booking) {
-      throw new Error('Booking not found')
+      throw new NotFoundError('Booking not found')
     }
 
     if (booking.status === 'cancelled') {
-      throw new Error('Booking is already cancelled')
+      throw new ValidationError('Booking is already cancelled')
     }
 
     if (booking.status === 'checked_in') {
-      throw new Error('Cannot cancel a checked-in booking')
+      throw new ValidationError('Cannot cancel a checked-in booking')
     }
 
     const cancelledBooking = await prisma.booking.update({
@@ -389,7 +387,7 @@ export class BookingService {
     })
 
     if (!booking) {
-      throw new Error('Booking not found')
+      throw new NotFoundError('Booking not found')
     }
 
     return booking
@@ -398,7 +396,7 @@ export class BookingService {
   static async updateBookingStatus(bookingId: number, status: string) {
     const validStatuses = ['pending', 'confirmed', 'checked_in', 'checked_out', 'cancelled']
     if (!validStatuses.includes(status)) {
-      throw new Error('Invalid status')
+      throw new ValidationError('Invalid status')
     }
 
     const booking = await prisma.booking.update({

@@ -3,6 +3,7 @@ import Link from 'next/link'
 import { prisma } from '@/lib/db/prisma'
 import { formatPrice } from '@/lib/utils/currency'
 import RoomDetailsClient from './RoomDetailsClient'
+import { pricingEngine } from '@/lib/pricing'
 
 interface RoomPageProps {
   params: Promise<{ id: string }>
@@ -39,8 +40,12 @@ export default async function RoomDetailPage({ params, searchParams }: RoomPageP
 
   const checkInDate = new Date(checkIn)
   const checkOutDate = new Date(checkOut)
-  const nights = Math.max(1, Math.ceil((checkOutDate.getTime() - checkInDate.getTime()) / (1000 * 60 * 60 * 24)))
-  const totalPrice = room.roomType.basePrice * nights
+  // Same pricing rules as the booking itself (weekend surcharge, long-stay discount)
+  const quote = checkInDate < checkOutDate
+    ? pricingEngine.quote({ basePrice: room.roomType.basePrice, checkIn: checkInDate, checkOut: checkOutDate })
+    : null
+  const nights = Math.max(1, quote?.nights ?? 1)
+  const totalPrice = quote?.total ?? room.roomType.basePrice
 
   const rawAmenities = room.roomType.amenities
   let amenitiesList: string[] = []

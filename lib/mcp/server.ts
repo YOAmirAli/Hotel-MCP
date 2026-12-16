@@ -1,27 +1,31 @@
 import { prisma } from '@/lib/db/prisma'
 import { NotificationService } from '@/lib/services/notification.service'
+import { overlappingBookingWhere } from '@/lib/booking/overlap'
+import { pricingEngine } from '@/lib/pricing'
+
+function parseStay(checkIn: string, checkOut: string) {
+  const start = new Date(checkIn)
+  const end = new Date(checkOut)
+  if (isNaN(start.getTime()) || isNaN(end.getTime())) throw new Error('Invalid check-in or check-out date')
+  if (start >= end) throw new Error('Check-out must be after check-in')
+  return { start, end }
+}
 
 export const mcpTools = {
   // ----- Guest/User tools -----
   checkAvailability: async (checkIn: string, checkOut: string, guests: number = 2) => {
+    const { start, end } = parseStay(checkIn, checkOut)
     const rooms = await prisma.room.findMany({
       where: {
-        status: 'available',
+        // Today's status doesn't matter for future dates; only rooms out of order are hidden.
+        status: { notIn: ['maintenance', 'out_of_service'] },
         roomType: {
           capacity: { gte: guests },
           hotel: { status: 'approved' },
         },
-        NOT: {
-          bookings: {
-            some: {
-              status: { not: 'cancelled' },
-              OR: [
-                { checkIn: { lt: new Date(checkOut) } },
-                { checkOut: { gt: new Date(checkIn) } },
-              ],
-            },
-          },
-        },
+        // Both conditions must hold for an overlap (the old code used OR, which hid every
+        // room that had ever been booked).
+        NOT: { bookings: { some: overlappingBookingWhere(start, end) } },
       },
       include: {
         roomType: {
@@ -42,10 +46,13 @@ export const mcpTools = {
     checkOut?: string
   }) => {
     const { minPrice, maxPrice, amenities = [], city, guests = 1, checkIn, checkOut } = params
+    // The dates used to be accepted and then ignored; now booked rooms are left out.
+    const stay = checkIn && checkOut ? parseStay(checkIn, checkOut) : null
 
     let rooms = await prisma.room.findMany({
       where: {
-        status: 'available',
+        status: stay ? { notIn: ['maintenance', 'out_of_service'] } : 'available',
+        ...(stay ? { NOT: { bookings: { some: overlappingBookingWhere(stay.start, stay.end) } } } : {}),
         roomType: {
           hotel: {
             status: 'approved',
@@ -87,7 +94,7 @@ export const mcpTools = {
     return {
       success: true,
       count: rooms.length,
-      filterApplied: { minPrice, maxPrice, amenities, city, guests },
+      filterApplied: { minPrice, maxPrice, amenities, city, guests, checkIn, checkOut },
       rooms: rooms.map((r) => ({
         id: r.id,
         roomNumber: r.roomNumber,
@@ -171,10 +178,12 @@ export const mcpTools = {
     })
     if (!room) throw new Error('Room not found')
 
-    const nights = Math.ceil(
-      (new Date(checkOut).getTime() - new Date(checkIn).getTime()) / (1000 * 60 * 60 * 24)
-    )
-    const total = room.roomType.basePrice * nights
+    const { start, end } = parseStay(checkIn, checkOut)
+    const clash = await prisma.booking.findFirst({ where: { roomId, ...overlappingBookingWhere(start, end) } })
+    if (clash) throw new Error('Room is already booked for these dates')
+
+    // Same pricing rules as the website (weekend surcharge, long-stay discount)
+    const { total, nights } = pricingEngine.quote({ basePrice: room.roomType.basePrice, checkIn: start, checkOut: end })
 
     const booking = await prisma.booking.create({
       data: {
@@ -263,21 +272,33 @@ export const mcpTools = {
     if (registration.status !== 'pending') throw new Error('Registration already processed')
 
     if (action === 'approve') {
-      const hotel = await prisma.hotel.create({
-        data: {
-          name: registration.hotelName,
-          description: registration.description,
-          address: registration.hotelAddress,
-          city: registration.hotelCity,
-          country: registration.hotelCountry,
-          phone: registration.hotelPhone,
-          email: registration.hotelEmail,
-          status: 'approved',
-          approvedAt: new Date(),
-          approvedBy: adminId,
-          registrationId: registration.id,
-        },
-      })
+      // The pending hotel was already created when the manager registered. Approve that
+      // record instead of creating a second copy (the old code made a duplicate hotel).
+      let hotel = registration.hotelId
+        ? await prisma.hotel.findUnique({ where: { id: registration.hotelId } })
+        : null
+      if (hotel) {
+        hotel = await prisma.hotel.update({
+          where: { id: hotel.id },
+          data: { status: 'approved', approvedAt: new Date(), approvedBy: adminId },
+        })
+      } else {
+        hotel = await prisma.hotel.create({
+          data: {
+            name: registration.hotelName,
+            description: registration.description,
+            address: registration.hotelAddress,
+            city: registration.hotelCity,
+            country: registration.hotelCountry,
+            phone: registration.hotelPhone,
+            email: registration.hotelEmail,
+            status: 'approved',
+            approvedAt: new Date(),
+            approvedBy: adminId,
+            registrationId: registration.id,
+          },
+        })
+      }
       await prisma.hotelRegistration.update({
         where: { id: registrationId },
         data: {
@@ -303,6 +324,9 @@ export const mcpTools = {
           processedBy: adminId,
         },
       })
+      if (registration.hotelId) {
+        await prisma.hotel.update({ where: { id: registration.hotelId }, data: { status: 'rejected' } })
+      }
       if (registration.manager) {
         await prisma.user.update({
           where: { id: registration.manager.id },

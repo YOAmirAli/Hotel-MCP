@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { prisma } from '@/lib/db/prisma'
+import { pricingEngine } from '@/lib/pricing'
 
 function parseDate(value: string | null) {
   if (!value) return null
@@ -277,7 +278,7 @@ export async function GET(request: NextRequest) {
           },
         },
         pricePerNight: room.roomType.basePrice,
-        totalPrice: room.roomType.basePrice * nights,
+        totalPrice: pricingEngine.quote({ basePrice: room.roomType.basePrice, checkIn, checkOut }).total,
         nights,
       }
     })

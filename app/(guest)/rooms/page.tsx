@@ -285,7 +285,7 @@ export default function RoomsPage() {
                 <div className="relative flex-1">
                   <input
                     type="number"
-                    placeholder="Min $"
+                    placeholder="Min Rs"
                     value={minPrice}
                     onChange={(e) => setMinPrice(e.target.value)}
                     className="w-full bg-gradient-to-r from-slate-50 to-white border-2 border-slate-200/70 rounded-2xl px-4 py-3 text-sm font-semibold focus:border-emerald-400 focus:ring-0 outline-none transition-all duration-300 shadow-inner-premium"
@@ -295,7 +295,7 @@ export default function RoomsPage() {
                 <div className="relative flex-1">
                   <input
                     type="number"
-                    placeholder="Max $"
+                    placeholder="Max Rs"
                     value={maxPrice}
                     onChange={(e) => setMaxPrice(e.target.value)}
                     className="w-full bg-gradient-to-r from-slate-50 to-white border-2 border-slate-200/70 rounded-2xl px-4 py-3 text-sm font-semibold focus:border-emerald-400 focus:ring-0 outline-none transition-all duration-300 shadow-inner-premium"

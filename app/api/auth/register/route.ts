@@ -40,13 +40,7 @@ export async function POST(request: NextRequest) {
       targetEmail = roleAliasEmail
     }
 
-    // Role-specific validations
-    if (role === 'admin') {
-      return errorResponse(
-        'Registration Denied: Platform Administrator is a singular restricted role and cannot be registered through public signup.',
-        403
-      )
-    }
+    // Role-specific validations (admin, manager and staff are already refused by registerSchema)
 
     let validHotelId: number | null = null
 

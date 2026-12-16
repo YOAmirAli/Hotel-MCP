@@ -10,7 +10,7 @@ const registerHotelWizardSchema = z.object({
   managerLastName: z.string().min(1, 'Last name is required'),
   managerEmail: z.string().email('Valid email is required'),
   managerPhone: z.string().optional(),
-  password: z.string().min(6, 'Password must be at least 6 characters'),
+  password: z.string().min(8, 'Password must be at least 8 characters'),
 
   // Hotel details
   hotelName: z.string().min(2, 'Hotel name is required'),
@@ -78,7 +78,7 @@ const registerHotelWizardSchema = z.object({
         lastName: z.string().min(1),
         email: z.string().email(),
         phone: z.string().optional(),
-        password: z.string().min(6),
+        password: z.string().min(8, 'Receptionist password must be at least 8 characters'),
       })
     )
     .optional()

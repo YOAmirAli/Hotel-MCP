@@ -405,8 +405,8 @@ export default function AdminHotelsPage() {
           setWizardError('Please fill in all manager registration details (First Name, Last Name, Email, Password).')
           return false
         }
-        if (managerForm.password.length < 6) {
-          setWizardError('Manager password must be at least 6 characters long.')
+        if (managerForm.password.length < 8) {
+          setWizardError('Manager password must be at least 8 characters long.')
           return false
         }
         if (managerForm.password !== managerForm.confirmPassword) {
